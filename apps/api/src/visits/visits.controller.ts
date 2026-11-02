@@ -32,18 +32,11 @@ import { VisitsService } from './visits.service';
 export class VisitsController {
   constructor(private readonly visits: VisitsService) {}
 
-  @Get('queue')
+  @Get('active')
   @Roles(UserRole.CLINIC_NURSE, UserRole.DOCTOR, UserRole.CLINIC_STAFF)
   @Permissions(Permission.VISITS_READ)
-  @ApiOperation({
-    summary: 'Get today\'s clinic queue',
-    description: 'Retrieves the list of open and in-consultation visits for today, ordered by queue number. Requires visits.read permission.',
-  })
-  @ApiResponse({ status: 200, description: 'Clinic queue retrieved successfully.', isArray: true })
-  @ApiUnauthorizedResponse({ description: 'Authentication required or token is invalid.' })
-  @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
-  listQueue() {
-    return this.visits.listQueue();
+  listActive() {
+    return this.visits.listActive();
   }
 
   @Get(':id')
@@ -67,7 +60,7 @@ export class VisitsController {
   @Permissions(Permission.VISITS_MANAGE)
   @ApiOperation({
     summary: 'Create a new clinic visit',
-    description: 'Creates a new clinic visit record with a generated queue number. Requires visits.manage permission.',
+    description: 'Creates a new clinic visit record. Requires visits.manage permission.',
   })
   @ApiBody({ type: CreateVisitDto })
   @ApiResponse({ status: 201, description: 'Clinic visit created successfully.' })

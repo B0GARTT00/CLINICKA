@@ -2,6 +2,7 @@ export type UserRoleName =
   | 'ADMINISTRATOR'
   | 'CLINIC_NURSE'
   | 'DOCTOR'
+  | 'DENTIST'
   | 'CLINIC_STAFF'
   | 'STUDENT'
   | 'FACULTY_STAFF';

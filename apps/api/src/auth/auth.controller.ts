@@ -6,6 +6,8 @@ import { AuthenticatedRequest } from '../auth/types/authenticated-request';
 import { ACCESS_TOKEN_SCHEME } from './constants/api-security';
 import { Permission } from './constants/permissions';
 import { Permissions } from './decorators/permissions.decorator';
+import { Roles } from './decorators/roles.decorator';
+import { UserRole } from './constants/roles';
 import { Public } from './decorators/public.decorator';
 import { AuthService } from './auth.service';
 import { AccountEmailDto, CompleteClinicianInvitationDto, CompletePasswordResetDto, CreateClinicianInvitationDto, LoginDto, RedeemClinicianTicketDto, RefreshDto, SignupDto, UpdateOwnProfileDto } from './dto';
@@ -60,7 +62,8 @@ export class AuthController {
   }
 
   @Post('clinician-invitations')
-  @Permissions(Permission.USERS_MANAGE)
+  @Roles(UserRole.CLINIC_NURSE)
+  @Permissions(Permission.CLINICIAN_TICKETS_MANAGE)
   createClinicianInvitation(@Body() dto: CreateClinicianInvitationDto, @Req() request: AuthenticatedRequest) {
     return this.auth.createClinicianInvitation(dto, request.user.id, request.ip, request.get?.('user-agent'));
   }

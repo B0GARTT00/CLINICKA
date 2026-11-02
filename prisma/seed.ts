@@ -38,6 +38,8 @@ function resolveDemoPassword(): string {
 
 const ADMIN_EMAIL = 'admin.demo@brokenshire.edu.ph';
 const NURSE_EMAIL = 'nurse.demo@brokenshire.edu.ph';
+const DOCTOR_EMAIL = 'doctor.demo@brokenshire.edu.ph';
+const DENTIST_EMAIL = 'dentist.demo@brokenshire.edu.ph';
 const STUDENT_EMAIL = 'student.demo@brokenshire.edu.ph';
 const STUDENT_PATIENT_NUMBER = 'STU-2026-0001';
 const ACADEMIC_YEAR_LABEL = '2026-2027';
@@ -266,8 +268,7 @@ async function seedAcademicYear(): Promise<{
 
 async function seedUsers(
   passwordHash: string,
-  adminRoleId: string,
-  nurseRoleId: string,
+  roleIds: Map<Role['name'], string>,
 ): Promise<void> {
   log('Seeding users...');
 
@@ -282,9 +283,21 @@ async function seedUsers(
       displayName: 'Demo Clinic Nurse',
       roleName: 'CLINIC_NURSE',
     },
+    {
+      email: DOCTOR_EMAIL,
+      displayName: 'Demo Doctor',
+      roleName: 'DOCTOR',
+    },
+    {
+      email: DENTIST_EMAIL,
+      displayName: 'Demo Dentist',
+      roleName: 'DENTIST',
+    },
   ];
 
   for (const user of users) {
+    const roleId = roleIds.get(user.roleName);
+    if (!roleId) throw new Error(`Role "${user.roleName}" is not configured.`);
     const seededUser = await prisma.user.upsert({
       where: { email: user.email },
       // Demo credentials are intentionally configurable. Refresh the hash on
@@ -304,13 +317,12 @@ async function seedUsers(
         emailVerifiedAt: new Date(),
         roles: {
           create: {
-            roleId: user.roleName === 'ADMINISTRATOR' ? adminRoleId : nurseRoleId,
+            roleId,
           },
         },
       },
     });
 
-    const roleId = user.roleName === 'ADMINISTRATOR' ? adminRoleId : nurseRoleId;
     await prisma.userRole.upsert({
       where: { userId_roleId: { userId: seededUser.id, roleId } },
       update: {},
@@ -497,9 +509,11 @@ async function main(): Promise<void> {
     await seedRolesAndPermissions(permissionMap);
 
     // 3. Get role IDs after roles exist
-    const [adminRole, nurseRole, studentRole] = await Promise.all([
+    const [adminRole, nurseRole, doctorRole, dentistRole, studentRole] = await Promise.all([
       prisma.role.findUniqueOrThrow({ where: { name: 'ADMINISTRATOR' } }),
       prisma.role.findUniqueOrThrow({ where: { name: 'CLINIC_NURSE' } }),
+      prisma.role.findUniqueOrThrow({ where: { name: 'DOCTOR' } }),
+      prisma.role.findUniqueOrThrow({ where: { name: 'DENTIST' } }),
       prisma.role.findUniqueOrThrow({ where: { name: 'STUDENT' } }),
     ]);
 
@@ -510,8 +524,12 @@ async function main(): Promise<void> {
     // 5. Users/patients
     await seedUsers(
       passwordHash,
-      adminRole.id,
-      nurseRole.id,
+      new Map([
+        ['ADMINISTRATOR', adminRole.id],
+        ['CLINIC_NURSE', nurseRole.id],
+        ['DOCTOR', doctorRole.id],
+        ['DENTIST', dentistRole.id],
+      ]),
     );
 
     await seedPatientAndStudentUser(

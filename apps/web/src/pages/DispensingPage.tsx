@@ -9,13 +9,13 @@ import { Card } from '../components/ui/card';
 import { ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
-import { createDispensation, getDispensations, getMedicines, getVisitQueue } from '../services/api';
+import { createDispensation, getActiveVisits, getDispensations, getMedicines } from '../services/api';
 
 export function DispensingPage() {
   const queryClient = useQueryClient();
   const medicines = useQuery({ queryKey: ['medicines'], queryFn: getMedicines });
   const dispensations = useQuery({ queryKey: ['dispensations'], queryFn: getDispensations });
-  const visits = useQuery({ queryKey: ['visit-queue'], queryFn: getVisitQueue });
+  const visits = useQuery({ queryKey: ['active-visits'], queryFn: getActiveVisits });
   const [form, setForm] = useState({
     patientId: '',
     clinicVisitId: '',

@@ -36,5 +36,6 @@ export class CreateConversationDto {
 
 export class SendClinicMessageDto {
   @IsString() @MinLength(1) @MaxLength(5000) content!: string;
+  @IsOptional() @IsString() templateKey?: string;
   @IsOptional() @ValidateNested() @Type(() => ClinicMessageAttachmentDto) attachment?: ClinicMessageAttachmentDto;
 }

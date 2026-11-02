@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, CalendarDays, Check, Plus, X } from 'lucide-react';
+import { CalendarDays, Check, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
@@ -79,7 +79,7 @@ export function AppointmentsPage() {
     onSuccess: (visit) => {
       setCheckInHandoff(visit);
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
-      void queryClient.invalidateQueries({ queryKey: ['visit-queue'] });
+      void queryClient.invalidateQueries({ queryKey: ['active-visits'] });
     },
   });
   const getErrorMessage = (error: unknown, fallback = 'The appointment could not be checked in.') => {
@@ -104,7 +104,7 @@ export function AppointmentsPage() {
       <PageHeader
         eyebrow="Clinic scheduling"
         title="Appointments"
-        description="Book future visits here. Check patients in on arrival to open today's clinic visit."
+        description="Book and manage future clinic visits here."
         action={
           <Badge variant="success">
             <CalendarDays size={14} />
@@ -113,43 +113,20 @@ export function AppointmentsPage() {
         }
       />
 
-      <Alert severity="info" variant="outlined">
-        <span className="font-semibold text-medical-800">Typical flow:</span> Schedule appointment →
-        Approve → Check in on arrival → Continue care in{' '}
-        <Link
-          to="/clinic/visits"
-          className="font-semibold text-brokenshire-700 underline-offset-2 hover:underline"
-        >
-          Clinic queue
-        </Link>
-        . Walk-ins skip this page and are registered directly on the queue.
-      </Alert>
-
       {checkInHandoff && handoffName && (
-        <div
-          className="flex flex-col gap-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
-          role="status"
-        >
+        <div className="flex flex-col gap-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between" role="status">
           <div>
             <p className="text-[13px] font-semibold text-teal-950">
-              {handoffName} is in today&apos;s clinic queue
+              {handoffName} is ready for clinic processing
             </p>
             <p className="mt-1 text-[12px] text-teal-800">
-              The appointment is marked checked in. The visit stays open until consultation is
-              completed on the clinic queue.
+              The appointment is marked checked in and is ready for clinic processing.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button variant="secondary" onClick={() => setCheckInHandoff(null)}>
               Dismiss
             </Button>
-            <Link
-              to="/clinic/visits"
-              state={{ checkedInName: handoffName, checkedInVisitId: checkInHandoff.id }}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-teal-700 px-4 text-[13px] font-semibold text-white hover:bg-teal-800"
-            >
-              Open clinic queue <ArrowRight className="h-4 w-4" />
-            </Link>
           </div>
         </div>
       )}

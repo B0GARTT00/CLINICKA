@@ -89,6 +89,10 @@ export const ROLE_PERMISSIONS: Record<UserRoleName, Permission[]> = {
     'reports.read', 'requirements.read', 'screenings.read', 'vaccinations.read', 'visits.read',
     'visits.manage', 'own_account.read', 'own_session.manage',
   ],
+  DENTIST: [
+    'patients.read', 'clinical.read', 'clinical.manage', 'documents.manage',
+    'visits.manage', 'messages.read', 'messages.manage', 'own_account.read', 'own_session.manage',
+  ],
   CLINIC_STAFF: [
     'clinician_tickets.manage', 'academic.read', 'appointments.read', 'appointments.manage', 'appointments.check_in',
     'certificates.read', 'certificates.manage', 'clearances.read', 'clearances.request', 'clearances.manage',
@@ -126,12 +130,8 @@ export const ROUTE_PERMISSIONS: Record<string, RouteRule> = {
   '/patients/:id': { permissions: ['patients.read'] },
   '/my-profile': { permissions: ['own_profile.read'], roles: ['STUDENT', 'FACULTY_STAFF'] },
   // The API lets a doctor read and progress visits but not open a new one.
-  '/clinic/visits': { permissions: ['visits.read'] },
-  '/clinic/visits/new': {
-    permissions: ['visits.manage'],
-    roles: ['CLINIC_NURSE', 'CLINIC_STAFF'],
-  },
   '/appointments': { permissions: ['appointments.read'] },
+  '/clinic/visits': { permissions: ['visits.read'] },
   '/requirements/configuration': { permissions: ['requirements.manage'], roles: ['CLINIC_NURSE'] },
   '/requirements': { permissions: ['requirements.read'] },
   '/requirements/submissions': { permissions: ['evidence.review'] },
@@ -156,7 +156,7 @@ export const ROUTE_PERMISSIONS: Record<string, RouteRule> = {
   '/admin/academic-years': { permissions: ['academic.read'] },
   '/admin/audit-logs': { permissions: ['audit.read'] },
   '/settings': {},
-  '/clinic/clinician-tickets': { permissions: ['clinician_tickets.manage'], roles: ['ADMINISTRATOR', 'CLINIC_NURSE', 'CLINIC_STAFF'] },
+  '/clinic/clinician-tickets': { permissions: ['clinician_tickets.manage'], roles: ['CLINIC_NURSE'] },
   '/admin/settings': { permissions: ['users.manage'] },
 };
 

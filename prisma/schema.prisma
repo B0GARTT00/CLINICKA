@@ -404,6 +404,7 @@ model Patient {
   submissions       RequirementSubmission[]
   clearances        Clearance[]
   vaccinations      VaccinationRecord[]
+  hepatitisSchedules HepatitisVaccineSchedule[]
   screenings        HealthScreening[]
   emergencyCases    EmergencyCase[]
   dispensations     MedicineDispensation[]
@@ -595,7 +596,6 @@ model ClinicVisit {
   clinicianId           String?
   clinician             User?                  @relation(fields: [clinicianId], references: [id])
   visitDate             DateTime               @default(now())
-  queueNumber           Int?
   chiefComplaint        String?
   status                VisitStatus            @default(OPEN)
   notes                 String?
@@ -611,9 +611,8 @@ model ClinicVisit {
 
   @@index([patientId, visitDate])
   @@index([visitDate])
-  @@index([queueNumber])
   @@index([appointmentId])
-  @@index([status, visitDate, queueNumber])
+  @@index([status, visitDate])
 }
 
 model VitalSign {
@@ -814,7 +813,10 @@ model VaccinationRecord {
   patient             Patient  @relation(fields: [patientId], references: [id])
   vaccineName         String
   dose                String
+  vaccineType         String?
+  doseNumber          Int?
   receivedAt          DateTime @map("administeredAt")
+  nextDueAt           DateTime?
   manufacturer        String?
   lotNumber           String?
   historyRecordedById String?  @map("administeredById")
@@ -822,8 +824,28 @@ model VaccinationRecord {
   sourceProvider      String?  @map("remarks")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+  scheduleId          String?
+  schedule            HepatitisVaccineSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
 
   @@index([patientId, receivedAt])
+  @@index([patientId, vaccineType, receivedAt])
+}
+
+model HepatitisVaccineSchedule {
+  id          String   @id @default(uuid())
+  patientId   String?
+  patient     Patient? @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  name        String
+  vaccineType String
+  doseCount   Int
+  intervals   Json
+  active      Boolean  @default(true)
+  records     VaccinationRecord[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([vaccineType, active])
+  @@index([patientId, active])
 }
 
 model HealthScreening {

@@ -38,9 +38,9 @@ import { CreateClinicianTicketDto } from './dto/clinician-ticket.dto';
 
 
 /**
- * Every route here is administrator-only. User management and the role
- * catalogue are the two capabilities that let a caller grant themselves access,
- * so they are never reachable by a clinic role.
+ * User management and the role catalogue are administrator-only. The
+ * clinician-ticket workflow is deliberately nurse-only because it provisions
+ * sensitive clinical accounts.
  */
 @ApiTags('users')
 @ApiBearerAuth(ACCESS_TOKEN_SCHEME)
@@ -49,7 +49,7 @@ export class UsersController {
   constructor(private readonly users: UsersService) {}
 
   @Post('clinician-tickets')
-  @Roles(UserRole.ADMINISTRATOR, UserRole.CLINIC_STAFF, UserRole.CLINIC_NURSE)
+  @Roles(UserRole.CLINIC_NURSE)
   @Permissions(Permission.CLINICIAN_TICKETS_MANAGE)
   @ApiOperation({ summary: 'Create a temporary clinician ticket', description: 'Creates a one-use, one-shift ticket for a named doctor or dentist.' })
   createClinicianTicket(@Body() dto: CreateClinicianTicketDto, @Req() req: AuthenticatedRequest) {
