@@ -21,12 +21,15 @@ export function VaccinationHistoryPage() {
     dose: '',
     receivedAt: '',
     sourceProvider: '',
+    vaccineType: '',
+    doseNumber: '',
+    nextDueAt: '',
   });
   const save = useMutation({
     mutationFn: () =>
-      createVaccination({ ...form, receivedAt: new Date(form.receivedAt).toISOString() }),
+      createVaccination({ ...form, doseNumber: form.doseNumber ? Number(form.doseNumber) : undefined, receivedAt: new Date(form.receivedAt).toISOString(), nextDueAt: form.nextDueAt ? new Date(form.nextDueAt).toISOString() : undefined }),
     onSuccess: () => {
-      setForm({ patientId: '', vaccineName: '', dose: '', receivedAt: '', sourceProvider: '' });
+      setForm({ patientId: '', vaccineName: '', dose: '', receivedAt: '', sourceProvider: '', vaccineType: '', doseNumber: '', nextDueAt: '' });
       void queryClient.invalidateQueries({ queryKey: ['vaccinations'] });
     },
   });
@@ -89,6 +92,23 @@ export function VaccinationHistoryPage() {
             placeholder="Dose 1"
           />
           <FormField
+            fullWidth
+            size="small"
+            label="Vaccine type / schedule"
+            value={form.vaccineType}
+            onChange={(event) => setForm({ ...form, vaccineType: event.target.value })}
+            placeholder="HEPATITIS_B"
+          />
+          <FormField
+            fullWidth
+            size="small"
+            type="number"
+            label="Dose number"
+            value={form.doseNumber}
+            onChange={(event) => setForm({ ...form, doseNumber: event.target.value })}
+            slotProps={{ htmlInput: { min: 1 } }}
+          />
+          <FormField
             required
             fullWidth
             size="small"
@@ -96,6 +116,15 @@ export function VaccinationHistoryPage() {
             type="date"
             value={form.receivedAt}
             onChange={(event) => setForm({ ...form, receivedAt: event.target.value })}
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <FormField
+            fullWidth
+            size="small"
+            label="Next due date"
+            type="date"
+            value={form.nextDueAt}
+            onChange={(event) => setForm({ ...form, nextDueAt: event.target.value })}
             slotProps={{ inputLabel: { shrink: true } }}
           />
           <FormField
@@ -148,7 +177,7 @@ export function VaccinationHistoryPage() {
                       {record.patient.firstName} {record.patient.lastName}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {record.patient.patientNumber} · {record.vaccineName} · {record.dose} ·{' '}
+                      {record.patient.patientNumber} · {record.vaccineName} · {record.doseNumber ? `Dose ${record.doseNumber}` : record.dose} ·{' '}
                       {new Date(record.receivedAt).toLocaleDateString()}
                     </Typography>
                   </Box>

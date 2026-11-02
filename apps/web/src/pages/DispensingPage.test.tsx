@@ -8,7 +8,7 @@ import { DispensingPage } from './DispensingPage';
 vi.mock('../services/api', () => ({
   getMedicines: vi.fn().mockResolvedValue([{ id: 'medicine-1', name: 'Paracetamol', dosageForm: 'tablet', unit: 'tablet', reorderLevel: 10, stock: 10, totalStock: 10, expiredStock: 0, stockState: 'LOW_STOCK', lowStock: true, batches: [{ id: 'batch-1', batchNumber: 'B-1', quantity: 10, expiresAt: new Date(Date.now() + 86400000).toISOString(), state: 'AVAILABLE', dispensable: true }] }]),
   getDispensations: vi.fn().mockResolvedValue([]),
-  getVisitQueue: vi.fn().mockResolvedValue([{ id: 'visit-1', patientId: 'patient-1', visitDate: '2026-09-24T08:00:00.000Z', chiefComplaint: 'Headache', status: 'IN_CONSULTATION', patient: { id: 'patient-1', patientNumber: 'CLN-2026-00042', firstName: 'Ana', lastName: 'Santos' } }]),
+  getActiveVisits: vi.fn().mockResolvedValue([{ id: 'visit-1', patientId: 'patient-1', visitDate: '2026-09-24T08:00:00.000Z', chiefComplaint: 'Headache', status: 'IN_CONSULTATION', patient: { id: 'patient-1', patientNumber: 'CLN-2026-00042', firstName: 'Ana', lastName: 'Santos' } }]),
   getPatients: vi.fn().mockResolvedValue([{ id: 'patient-1', patientNumber: 'CLN-2026-00042', type: 'STUDENT', firstName: 'Ana', lastName: 'Santos' }]),
   createDispensation: vi.fn().mockResolvedValue({ id: 'dispensation-1' }),
 }));

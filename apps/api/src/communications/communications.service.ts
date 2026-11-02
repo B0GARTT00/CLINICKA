@@ -6,6 +6,16 @@ import { DocumentsService, PrivateDocumentUpload } from '../documents/documents.
 
 @Injectable()
 export class CommunicationsService {
+  private static readonly PATIENT_MESSAGE_TEMPLATES: Record<string, string> = {
+    completed_information: 'I have completed the required information.',
+    ask_requirements: 'I would like to ask about my requirements.',
+    immunization_question: 'I have a question regarding my immunization record.',
+    submitted_documents: 'I have already submitted my documents.',
+    medical_requirements_help: 'I need assistance with my medical requirements.',
+    request_clarification: 'I would like to request clarification.',
+    unable_to_complete: 'I am unable to complete my requirements at the moment.',
+  };
+
   constructor(private readonly prisma: PrismaService, private readonly documents: DocumentsService) {}
 
   listAnnouncements(includeDrafts = false) {
@@ -136,12 +146,26 @@ export class CommunicationsService {
     });
   }
 
-  async sendMessage(id: string, content: string, attachmentUpload: PrivateDocumentUpload | undefined, userId: string, roles: string[]) {
-    const message = this.requireMessage(content);
+  async sendMessage(
+    id: string,
+    content: string,
+    templateOrAttachment: string | PrivateDocumentUpload | undefined,
+    attachmentOrUserId: PrivateDocumentUpload | string | undefined,
+    userIdOrRoles: string | string[],
+    rolesMaybe?: string[],
+  ) {
+    const legacyCall = Array.isArray(userIdOrRoles);
+    const templateKey = legacyCall ? undefined : templateOrAttachment as string | undefined;
+    const attachmentUpload = legacyCall ? templateOrAttachment as PrivateDocumentUpload | undefined : attachmentOrUserId as PrivateDocumentUpload | undefined;
+    const userId = legacyCall ? attachmentOrUserId as string : userIdOrRoles as string;
+    const roles = legacyCall ? userIdOrRoles : rolesMaybe ?? [];
     const conversation = await this.assertConversationAccess(id, userId);
     if (conversation.status !== ConversationStatus.OPEN) throw new ConflictException('Resolved or closed conversations cannot receive new messages.');
     const patientSender = !this.isClinicStaff(roles);
     if (patientSender && !conversation.repliesEnabled) throw new ForbiddenException('Replies are disabled for this conversation.');
+    const message = patientSender
+      ? this.requirePatientTemplate(templateKey, content)
+      : this.requireMessage(content);
     const attachment = attachmentUpload ? await this.documents.create(conversation.patientId, userId, attachmentUpload, 'messages') : null;
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -189,6 +213,13 @@ export class CommunicationsService {
     const message = content.trim();
     if (!message) throw new BadRequestException('Message content is required.');
     return message;
+  }
+
+  private requirePatientTemplate(templateKey: string | undefined, content: string) {
+    if (!templateKey || CommunicationsService.PATIENT_MESSAGE_TEMPLATES[templateKey] !== content.trim()) {
+      throw new BadRequestException('Select an approved message before replying.');
+    }
+    return CommunicationsService.PATIENT_MESSAGE_TEMPLATES[templateKey];
   }
 
   private isClinicStaff(roles: string[]) {

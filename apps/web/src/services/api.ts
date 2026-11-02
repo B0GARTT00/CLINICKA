@@ -21,7 +21,7 @@ export type Patient = {
   conditions?: { id: string; name: string; isActive: boolean }[];
   emergencyContacts?: { id: string; name: string; relationship: string; phone: string }[];
   visits?: { id: string; visitDate: string; chiefComplaint?: string | null; status: string }[];
-  vaccinations?: { id: string; vaccineName: string; dose: string; receivedAt: string; sourceProvider?: string | null }[];
+  vaccinations?: { id: string; vaccineName: string; dose: string; doseNumber?: number | null; vaccineType?: string | null; receivedAt: string; nextDueAt?: string | null; sourceProvider?: string | null }[];
   screenings?: { id: string; screeningType: string; screenedAt: string; result: string; findings?: string | null; recommendations?: string | null }[];
   dentalRecords?: { id: string; examinedAt: string; oralCondition?: string | null; recommendation?: string | null; dentistName?: string | null }[];
   certificates?: { id: string; type: string; purpose: string; issuedAt: string; fitnessStatus?: string | null }[];
@@ -276,8 +276,8 @@ export type ClinicVisit = {
   vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null }[];
 };
 
-export async function getVisitQueue() {
-  const response = await api.get<ClinicVisit[]>('/clinic-visits/queue');
+export async function getActiveVisits() {
+  const response = await api.get<ClinicVisit[]>('/clinic-visits/active');
   return response.data;
 }
 
@@ -499,11 +499,16 @@ export async function reviewClearance(id: string, status: 'CLEARED' | 'REJECTED'
   return response.data;
 }
 
-export type VaccinationRecord = { id: string; vaccineName: string; dose: string; receivedAt: string; sourceProvider?: string | null; patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'> };
+export type VaccinationRecord = { id: string; vaccineName: string; dose: string; doseNumber?: number | null; vaccineType?: string | null; receivedAt: string; nextDueAt?: string | null; sourceProvider?: string | null; patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'> };
 export type ScreeningRecord = { id: string; screeningType: string; screenedAt: string; result: string; findings?: string | null; patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'> };
 
 export async function getVaccinations() {
   const response = await api.get<VaccinationRecord[]>('/health-records/vaccinations');
+  return response.data;
+}
+
+export async function getVaccinationStatus(patientId: string) {
+  const response = await api.get(`/health-records/vaccinations/status/${patientId}`);
   return response.data;
 }
 
@@ -512,7 +517,7 @@ export async function getScreenings() {
   return response.data;
 }
 
-export async function createVaccination(data: { patientId: string; vaccineName: string; dose: string; receivedAt: string; sourceProvider?: string }) {
+export async function createVaccination(data: { patientId: string; vaccineName: string; dose: string; receivedAt: string; sourceProvider?: string; vaccineType?: string; doseNumber?: number; nextDueAt?: string }) {
   const response = await api.post<VaccinationRecord>('/health-records/vaccinations', data);
   return response.data;
 }
@@ -679,8 +684,8 @@ export async function createConversation(data: { patientId: string; subject: str
   return response.data;
 }
 
-export async function sendClinicMessage(id: string, content: string, file?: File | null) {
-  const response = await api.post<ClinicConversation>(`/conversations/${id}/messages`, { content, attachment: await messageAttachment(file) });
+export async function sendClinicMessage(id: string, content: string, templateKey?: string, file?: File | null) {
+  const response = await api.post<ClinicConversation>(`/conversations/${id}/messages`, { content, templateKey, attachment: await messageAttachment(file) });
   return response.data;
 }
 

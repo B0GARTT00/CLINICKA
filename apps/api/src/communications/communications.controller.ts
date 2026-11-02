@@ -62,7 +62,7 @@ export class CommunicationsController {
   @Roles(...MESSAGE_ROLES)
   @Permissions(Permission.MESSAGES_READ)
   @ApiOperation({ summary: 'Reply to a secure conversation', description: 'Supports one optional private PDF, JPEG, or PNG attachment.' })
-  sendMessage(@Param('id') id: string, @Body() dto: SendClinicMessageDto, @Req() request: AuthenticatedRequest) { return this.communications.sendMessage(id, dto.content, dto.attachment, request.user.id, request.user.roles ?? []); }
+  sendMessage(@Param('id') id: string, @Body() dto: SendClinicMessageDto, @Req() request: AuthenticatedRequest) { return this.communications.sendMessage(id, dto.content, dto.templateKey, dto.attachment, request.user.id, request.user.roles ?? []); }
 
   @Post('conversations/:id/read')
   @Roles(...MESSAGE_ROLES)

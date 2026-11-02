@@ -180,6 +180,10 @@ export class UsersService {
   }
 
   async create(dto: CreateUserDto, actorId: string, ipAddress?: string, userAgent?: string) {
+    if (dto.role === UserRole.DOCTOR || dto.role === UserRole.DENTIST) {
+      throw new BadRequestException('Doctor and dentist accounts must be provisioned through the nurse clinician workflow.');
+    }
+
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email },
     });

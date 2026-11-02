@@ -37,18 +37,8 @@ export class VisitsService {
       },
     });
     if (activeVisit) {
-      throw new ConflictException('This patient already has an active visit in today\'s clinic queue.');
+      throw new ConflictException('This patient already has an active visit today.');
     }
-
-    const lastQueue = await this.prisma.clinicVisit.findFirst({
-      where: {
-        visitDate: { gte: start, lt: end },
-        queueNumber: { not: null },
-      },
-      orderBy: { queueNumber: 'desc' },
-    });
-
-    const queueNumber = lastQueue && lastQueue.queueNumber ? lastQueue.queueNumber + 1 : 1;
 
     const visit = await this.prisma.clinicVisit.create({
       data: {
@@ -56,7 +46,6 @@ export class VisitsService {
         chiefComplaint: dto.chiefComplaint,
         notes: dto.notes,
         visitDate: dto.visitDate ? new Date(dto.visitDate) : undefined,
-        queueNumber,
         status: VisitStatus.OPEN,
       },
       include: { patient: true },
@@ -64,26 +53,6 @@ export class VisitsService {
 
     await this.audit.record(actorId, AuditAction.VISIT_CREATED, 'ClinicVisit', visit.id);
     return visit;
-  }
-
-  listQueue() {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-
-    return this.prisma.clinicVisit.findMany({
-      where: {
-        visitDate: { gte: start, lt: end },
-        status: { in: [VisitStatus.OPEN, VisitStatus.IN_CONSULTATION] },
-      },
-      include: {
-        patient: true,
-        vitalSigns: { orderBy: { recordedAt: 'desc' }, take: 1 },
-        clinician: { select: { id: true, displayName: true } },
-      },
-      orderBy: { queueNumber: 'asc' },
-    });
   }
 
   async findOne(id: string) {
@@ -111,6 +80,15 @@ export class VisitsService {
     });
     if (!visit) throw new NotFoundException('Clinic visit not found.');
     return visit;
+  }
+
+  listActive() {
+    return this.prisma.clinicVisit.findMany({
+      where: { status: { in: [VisitStatus.OPEN, VisitStatus.IN_CONSULTATION] }, archiveStatus: 'ACTIVE' },
+      include: { patient: true },
+      orderBy: { visitDate: 'asc' },
+      take: 200,
+    });
   }
 
   async addVitalSigns(id: string, dto: CreateVitalSignDto, actorId: string) {

@@ -16,6 +16,15 @@ const topics: { value: ClinicConversation['topic']; label: string }[] = [
   { value: 'VACCINATION_RECORD', label: 'Vaccination record' }, { value: 'MEDICINE_PICKUP', label: 'Medicine pickup' },
   { value: 'GENERAL_CLINIC_CONCERN', label: 'General clinic concern' },
 ];
+const patientReplyTemplates = [
+  ['completed_information', 'I have completed the required information.'],
+  ['ask_requirements', 'I would like to ask about my requirements.'],
+  ['immunization_question', 'I have a question regarding my immunization record.'],
+  ['submitted_documents', 'I have already submitted my documents.'],
+  ['medical_requirements_help', 'I need assistance with my medical requirements.'],
+  ['request_clarification', 'I would like to request clarification.'],
+  ['unable_to_complete', 'I am unable to complete my requirements at the moment.'],
+] as const;
 
 function errorMessage(error: unknown) {
   const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
@@ -32,6 +41,7 @@ export function MessagesPage() {
   const [newOpen, setNewOpen] = useState(staff && Boolean(params.get('patientId')));
   const [draft, setDraft] = useState({ patientId: params.get('patientId') ?? '', subject: '', topic: 'GENERAL_CLINIC_CONCERN' as ClinicConversation['topic'], message: '', repliesEnabled: true, relatedType: '', relatedId: '' });
   const [reply, setReply] = useState('');
+  const [replyTemplate, setReplyTemplate] = useState('');
   const [newAttachment, setNewAttachment] = useState<File | null>(null);
   const [replyAttachment, setReplyAttachment] = useState<File | null>(null);
   const conversations = useQuery({ queryKey: ['conversations'], queryFn: getConversations, refetchInterval: 20_000 });
@@ -43,6 +53,7 @@ export function MessagesPage() {
   useEffect(() => {
     setReply('');
     setReplyAttachment(null);
+    setReplyTemplate('');
     setDownloadError('');
   }, [id]);
   const latestMessageId = detail.data?.messages[detail.data.messages.length - 1]?.id;
@@ -58,7 +69,7 @@ export function MessagesPage() {
     return () => { cancelled = true; };
   }, [id, latestMessageId, queryClient]);
   const create = useMutation({ mutationFn: () => createConversation(draft, newAttachment), onSuccess: async (value) => { setNewOpen(false); setNewAttachment(null); setDraft({ patientId: '', subject: '', topic: 'GENERAL_CLINIC_CONCERN', message: '', repliesEnabled: true, relatedType: '', relatedId: '' }); await refresh(); navigate(`/messages/${value.id}`); } });
-  const send = useMutation({ mutationFn: () => sendClinicMessage(id!, reply, replyAttachment), onSuccess: async () => { setReply(''); setReplyAttachment(null); await refresh(); } });
+  const send = useMutation({ mutationFn: () => sendClinicMessage(id!, reply, replyTemplate || undefined, replyAttachment), onSuccess: async () => { setReply(''); setReplyTemplate(''); setReplyAttachment(null); await refresh(); } });
   const changeStatus = useMutation({ mutationFn: () => detail.data?.status === 'OPEN' ? resolveConversation(id!) : reopenConversation(id!), onSuccess: refresh });
   const selected = detail.data;
   const canReply = selected?.status === 'OPEN' && (staff || selected.repliesEnabled);
@@ -92,7 +103,7 @@ export function MessagesPage() {
           {changeStatus.isError && <Alert severity="error">{errorMessage(changeStatus.error)}</Alert>}
           {downloadError && <Alert severity="error">{downloadError}</Alert>}
           <Box sx={{ flex: 1, p: 2.5, overflowY: 'auto', bgcolor: 'background.default', display: 'flex', flexDirection: 'column', gap: 2 }}>{selected.messages.map((message) => { const mine = message.sender.id === auth.user?.id; return <Box key={message.id} sx={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '78%' }}><Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: mine ? 'primary.main' : 'background.paper', color: mine ? 'primary.contrastText' : 'text.primary', border: mine ? 0 : 1, borderColor: 'divider', whiteSpace: 'pre-wrap' }}>{message.content}{message.attachments?.map(({ id: attachmentId, document }) => <Box component="button" type="button" key={attachmentId} onClick={() => void download(document.id, document.filename)} sx={{ mt: 1.25, width: '100%', border: 1, borderColor: mine ? 'rgba(255,255,255,.45)' : 'divider', borderRadius: 1.5, p: 1, bgcolor: mine ? 'rgba(255,255,255,.12)' : 'action.hover', color: 'inherit', display: 'flex', gap: 1, alignItems: 'center', cursor: 'pointer', textAlign: 'left' }}><Paperclip size={15} /><Box sx={{ minWidth: 0, flex: 1 }}><Typography variant="caption" noWrap sx={{ display: 'block', fontWeight: 700 }}>{document.filename}</Typography><Typography variant="caption" sx={{ opacity: .8 }}>{Math.ceil(document.sizeBytes / 1024)} KB</Typography></Box><Download size={15} /></Box>)}</Box><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .5, textAlign: mine ? 'right' : 'left' }}>{message.sender.displayName} · {new Date(message.createdAt).toLocaleString()}</Typography></Box>; })}</Box>
-          <Box component="form" onSubmit={(event) => { event.preventDefault(); if (canReply && reply.trim() && !send.isPending) send.mutate(); }} sx={{ p: 2, borderTop: 1, borderColor: 'divider', display: 'grid', gridTemplateColumns: '1fr auto', gap: 1.5 }}><TextField fullWidth multiline maxRows={4} placeholder={selected.status !== 'OPEN' ? 'This conversation is resolved.' : !selected.repliesEnabled && !staff ? 'Replies are disabled.' : 'Write a secure reply…'} value={reply} onChange={(event) => setReply(event.target.value)} disabled={!canReply || send.isPending} slotProps={{ htmlInput: { maxLength: 5000, 'aria-label': 'Secure reply' } }} /><Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}><Button type="button" variant="secondary" disabled={!canReply || send.isPending} onClick={() => document.getElementById('reply-attachment')?.click()}><Paperclip className="h-4 w-4" /> {replyAttachment ? 'Attached' : 'Attach'}</Button><input id="reply-attachment" hidden type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setReplyAttachment(event.target.files?.[0] ?? null)} /><Button type="submit" disabled={!canReply || !reply.trim() || send.isPending}><Send className="h-4 w-4" /> Send</Button></Box>{replyAttachment && <Typography variant="caption" color="text.secondary">{replyAttachment.name} · maximum 5 MB</Typography>}{send.isError && <Alert severity="error">{errorMessage(send.error)}</Alert>}</Box>
+          <Box component="form" onSubmit={(event) => { event.preventDefault(); if (canReply && reply.trim() && !send.isPending) send.mutate(); }} sx={{ p: 2, borderTop: 1, borderColor: 'divider', display: 'grid', gridTemplateColumns: '1fr auto', gap: 1.5 }}>{staff ? <TextField fullWidth multiline maxRows={4} placeholder={selected.status !== 'OPEN' ? 'This conversation is resolved.' : 'Write a secure reply…'} value={reply} onChange={(event) => setReply(event.target.value)} disabled={!canReply || send.isPending} slotProps={{ htmlInput: { maxLength: 5000, 'aria-label': 'Secure reply' } }} /> : <TextField fullWidth select label="Select a reply" value={replyTemplate} onChange={(event) => { setReplyTemplate(event.target.value); setReply(event.target.value ? patientReplyTemplates.find(([key]) => key === event.target.value)?.[1] ?? '' : ''); }} disabled={!canReply || send.isPending}><MenuItem value="">Choose an approved message</MenuItem>{patientReplyTemplates.map(([key, text]) => <MenuItem key={key} value={key}>{text}</MenuItem>)}</TextField>}<Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}><Button type="button" variant="secondary" disabled={!canReply || send.isPending} onClick={() => document.getElementById('reply-attachment')?.click()}><Paperclip className="h-4 w-4" /> {replyAttachment ? 'Attached' : 'Attach'}</Button><input id="reply-attachment" hidden type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setReplyAttachment(event.target.files?.[0] ?? null)} /><Button type="submit" disabled={!canReply || !reply.trim() || (!staff && !replyTemplate) || send.isPending}><Send className="h-4 w-4" /> Send</Button></Box>{replyAttachment && <Typography variant="caption" color="text.secondary">{replyAttachment.name} · maximum 5 MB</Typography>}{send.isError && <Alert severity="error">{errorMessage(send.error)}</Alert>}</Box>
         </>}
       </Box>
     </Paper>
