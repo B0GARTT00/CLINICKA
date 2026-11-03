@@ -56,6 +56,7 @@ export function FormField({
   ...props
 }: Props) {
   const isSelect = select;
+  const isDateField = props.type === 'date';
   const [isFocused, setIsFocused] = useState(false);
   const generatedId = useId().replace(/:/g, '');
 
@@ -136,7 +137,7 @@ export function FormField({
               ...props.slotProps?.inputLabel,
               shrink: shrinkOnFocusOnly
                 ? isFocused
-                : shrinkLabel
+                : shrinkLabel || isDateField
                   ? true
                   : undefined,
             },
