@@ -19,13 +19,13 @@ export type Patient = {
   user?: { id: string } | null;
   allergies?: { id: string; allergen: string; reaction?: string | null; severity?: string | null; isActive: boolean }[];
   conditions?: { id: string; name: string; isActive: boolean }[];
-  emergencyContacts?: { id: string; name: string; relationship: string; phone: string }[];
-  visits?: { id: string; visitDate: string; chiefComplaint?: string | null; status: string }[];
+  emergencyContacts?: { id: string; name: string; relationship: string; phone: string; address?: string | null }[];
+  visits?: { id: string; visitDate: string; chiefComplaint?: string | null; status: string; vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null; pulseRate?: number | null }[] }[];
   vaccinations?: { id: string; vaccineName: string; dose: string; receivedAt: string; sourceProvider?: string | null }[];
   screenings?: { id: string; screeningType: string; screenedAt: string; result: string; findings?: string | null; recommendations?: string | null }[];
   dentalRecords?: { id: string; examinedAt: string; oralCondition?: string | null; recommendation?: string | null; dentistName?: string | null }[];
-  certificates?: { id: string; type: string; purpose: string; issuedAt: string; fitnessStatus?: string | null }[];
-  clearances?: { id: string; type: string; status: string; createdAt: string; academicYear?: { label: string } | null; semester?: { label: string } | null }[];
+  certificates?: { id: string; type: string; purpose: string; issuedAt: string; validUntil?: string | null; fitnessStatus?: string | null }[];
+  clearances?: { id: string; type: string; status: string; createdAt: string; issuedAt?: string | null; academicYear?: { label: string } | null; semester?: { label: string } | null }[];
   healthRecord?: PatientHealthRecord | null;
   archiveStatus?: 'ACTIVE' | 'ARCHIVED';
   deletedAt?: string | null;
@@ -263,6 +263,22 @@ export async function createPatient(data: PatientInput) {
 
 export async function updatePatient(id: string, data: Partial<PatientInput>) {
   const response = await api.patch<Patient>(`/patients/${id}`, data);
+  return response.data;
+}
+
+export type PatientDocument = {
+  id: string;
+  filename: string;
+  mimeType: string;
+  storageKey: string;
+  sizeBytes: number;
+  isPrivate: boolean;
+  createdById?: string | null;
+  createdAt: string;
+};
+
+export async function getPatientDocuments(patientId: string) {
+  const response = await api.get<PatientDocument[]>(`/patients/${patientId}/documents`);
   return response.data;
 }
 
@@ -785,8 +801,8 @@ export async function createAcademicYear(data: { label: string; startsAt: string
 
 export type AuditLog = { id: string; action: string; entity: string; entityId?: string | null; createdAt: string; actor?: { displayName: string; email: string } | null };
 
-export async function getAuditLogs(action?: string, entity?: string) {
-  const response = await api.get<AuditLog[]>('/audit-logs', { params: { action: action || undefined, entity: entity || undefined } });
+export async function getAuditLogs(action?: string, entity?: string, entityId?: string) {
+  const response = await api.get<AuditLog[]>('/audit-logs', { params: { action: action || undefined, entity: entity || undefined, entityId: entityId || undefined } });
   return response.data;
 }
 

@@ -97,11 +97,12 @@ export class AuditService {
     );
   }
 
-  list(action?: string, entity?: string) {
+  list(action?: string, entity?: string, entityId?: string) {
     return this.prisma.auditLog.findMany({
       where: {
         action: action ? (action as AuditAction) : undefined,
         entity: entity ? { equals: entity } : undefined,
+        entityId: entityId ?? undefined,
       },
       select: {
         id: true, createdAt: true, action: true, entity: true, entityId: true,

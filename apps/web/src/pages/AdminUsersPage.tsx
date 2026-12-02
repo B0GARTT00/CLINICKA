@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, Box, MenuItem, Typography } from '@mui/material';
 import { ShieldCheck, UserPlus, Users } from 'lucide-react';
@@ -13,7 +13,6 @@ import { Button } from '../components/ui/button';
 
 export function AdminUsersPage() {
   const users = useQuery({ queryKey: ['admin-users'], queryFn: getAdminUsers });
-  const queryClient = useQueryClient();
   const [form, setForm] = useState({ displayName: '', email: '', role: 'DOCTOR' as 'DOCTOR' | 'DENTIST' });
   const create = useMutation({
     mutationFn: () => createClinicianInvitation(form),
