@@ -38,6 +38,8 @@ function resolveDemoPassword(): string {
 
 const ADMIN_EMAIL = 'admin.demo@brokenshire.edu.ph';
 const NURSE_EMAIL = 'nurse.demo@brokenshire.edu.ph';
+const DOCTOR_EMAIL = 'doctor.demo@brokenshire.edu.ph';
+const DENTIST_EMAIL = 'dentist.demo@brokenshire.edu.ph';
 const STUDENT_EMAIL = 'student.demo@brokenshire.edu.ph';
 const STUDENT_PATIENT_NUMBER = 'STU-2026-0001';
 const ACADEMIC_YEAR_LABEL = '2026-2027';
@@ -62,8 +64,8 @@ const ROLE_PERMISSIONS: Record<Role['name'], string[]> = {
     'messages.read',
     'messages.manage',
   ],
-  DOCTOR: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'clearances.request', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage'],
-  DENTIST: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage'],
+  DOCTOR: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'clearances.request', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage', 'own_account.read', 'own_session.manage'],
+  DENTIST: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage', 'own_account.read', 'own_session.manage'],
   CLINIC_STAFF: [
     'clinician_tickets.manage',
     'patients.read',
@@ -268,6 +270,8 @@ async function seedUsers(
   passwordHash: string,
   adminRoleId: string,
   nurseRoleId: string,
+  doctorRoleId: string,
+  dentistRoleId: string,
 ): Promise<void> {
   log('Seeding users...');
 
@@ -282,9 +286,26 @@ async function seedUsers(
       displayName: 'Demo Clinic Nurse',
       roleName: 'CLINIC_NURSE',
     },
+    {
+      email: DOCTOR_EMAIL,
+      displayName: 'Demo Doctor',
+      roleName: 'DOCTOR',
+    },
+    {
+      email: DENTIST_EMAIL,
+      displayName: 'Demo Dentist',
+      roleName: 'DENTIST',
+    },
   ];
 
   for (const user of users) {
+    let roleId: string;
+    if (user.roleName === 'ADMINISTRATOR') roleId = adminRoleId;
+    else if (user.roleName === 'CLINIC_NURSE') roleId = nurseRoleId;
+    else if (user.roleName === 'DOCTOR') roleId = doctorRoleId;
+    else if (user.roleName === 'DENTIST') roleId = dentistRoleId;
+    else throw new Error(`Unknown role: ${user.roleName}`);
+
     const seededUser = await prisma.user.upsert({
       where: { email: user.email },
       // Demo credentials are intentionally configurable. Refresh the hash on
@@ -302,15 +323,10 @@ async function seedUsers(
         passwordHash,
         displayName: user.displayName,
         emailVerifiedAt: new Date(),
-        roles: {
-          create: {
-            roleId: user.roleName === 'ADMINISTRATOR' ? adminRoleId : nurseRoleId,
-          },
-        },
+        roles: { create: { roleId } },
       },
     });
 
-    const roleId = user.roleName === 'ADMINISTRATOR' ? adminRoleId : nurseRoleId;
     await prisma.userRole.upsert({
       where: { userId_roleId: { userId: seededUser.id, roleId } },
       update: {},
@@ -497,10 +513,12 @@ async function main(): Promise<void> {
     await seedRolesAndPermissions(permissionMap);
 
     // 3. Get role IDs after roles exist
-    const [adminRole, nurseRole, studentRole] = await Promise.all([
+    const [adminRole, nurseRole, studentRole, doctorRole, dentistRole] = await Promise.all([
       prisma.role.findUniqueOrThrow({ where: { name: 'ADMINISTRATOR' } }),
       prisma.role.findUniqueOrThrow({ where: { name: 'CLINIC_NURSE' } }),
       prisma.role.findUniqueOrThrow({ where: { name: 'STUDENT' } }),
+      prisma.role.findUniqueOrThrow({ where: { name: 'DOCTOR' } }),
+      prisma.role.findUniqueOrThrow({ where: { name: 'DENTIST' } }),
     ]);
 
     // 4. Departments, programs, academic year and semester
@@ -512,6 +530,8 @@ async function main(): Promise<void> {
       passwordHash,
       adminRole.id,
       nurseRole.id,
+      doctorRole.id,
+      dentistRole.id,
     );
 
     await seedPatientAndStudentUser(

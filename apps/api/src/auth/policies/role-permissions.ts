@@ -113,6 +113,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     Permission.VISITS_MANAGE,
     Permission.MESSAGES_READ,
     Permission.MESSAGES_MANAGE,
+    Permission.ANNOUNCEMENTS_READ,
+    Permission.NOTIFICATIONS_READ,
+    ...SELF_SERVICE,
   ],
 
   [UserRole.CLINIC_STAFF]: [
