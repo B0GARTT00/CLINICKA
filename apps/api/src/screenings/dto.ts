@@ -1,4 +1,4 @@
-import { IsDateString, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateVaccinationDto {
   @IsString()
@@ -24,7 +24,22 @@ export class CreateVaccinationDto {
   @IsString()
   @IsNotEmpty()
   sourceProvider!: string;
+
+  @IsOptional()
+  @IsString()
+  vaccineType?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  doseNumber?: number;
+
+  @IsOptional()
+  @IsDateString()
+  nextDueAt?: string;
 }
+
+export class UpdateVaccinationDto extends CreateVaccinationDto {}
 
 export class CreateScreeningDto {
   @IsString()

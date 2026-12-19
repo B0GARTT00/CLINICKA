@@ -1,14 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, Clock3, FileCheck, Megaphone, Package, Stethoscope, Users } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, CalendarDays, ClipboardCheck, Clock3, FileCheck, Megaphone, Package, Plus, Search, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { StatusChip } from '../components/ui/StatusChip';
-import { getAnnouncements, getAppointments, getMedicines, getReportsSummary, getVisitQueue, type Appointment, type ClinicVisit } from '../services/api';
+import { getAnnouncements, getAppointments, getMedicines, getReportsSummary } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { canAccessPath } from '../auth/authorization';
 
-const surface = 'rounded-2xl border border-slate-200/80 bg-white shadow-[0_10px_35px_rgba(15,54,64,0.055)]';
+const surface = 'rounded-[22px] border border-slate-200/70 bg-white shadow-[0_14px_40px_rgba(15,54,64,0.06)]';
 
-function patientName(record: Appointment | ClinicVisit) {
+function patientName(record: { patient: { firstName: string; lastName: string } }) {
   return `${record.patient.firstName} ${record.patient.lastName}`;
 }
 
@@ -19,7 +18,25 @@ function EmptyState({ icon: Icon, title, detail }: { icon: typeof Activity; titl
 export function DashboardPage() {
   const auth = useAuth();
   if (auth.user?.roles.includes('ADMINISTRATOR')) return <AdminDashboard />;
+  if (auth.user?.roles.includes('DOCTOR')) return <ClinicianDashboard role="Doctor" />;
+  if (auth.user?.roles.includes('DENTIST')) return <ClinicianDashboard role="Dentist" />;
   return <ClinicDashboard />;
+}
+
+function ClinicianDashboard({ role }: { role: 'Doctor' | 'Dentist' }) {
+  const links = role === 'Doctor'
+    ? [
+      { to: '/patients', title: 'Authorized patients', detail: 'Review patient records and medical history.' },
+      { to: '/appointments', title: 'Appointments', detail: 'Review assigned clinic appointments.' },
+      { to: '/certificates', title: 'Certificates', detail: 'Review clinical certificates and immunization information.' },
+      { to: '/messages', title: 'Messages', detail: 'Communicate securely with clinic staff and patients.' },
+    ]
+    : [
+      { to: '/patients', title: 'Authorized patients', detail: 'Review patient records available to dental care.' },
+      { to: '/dental-records', title: 'Dental records', detail: 'Record and review dental consultations and findings.' },
+      { to: '/messages', title: 'Messages', detail: 'Communicate securely with clinic staff and patients.' },
+    ];
+  return <div className="space-y-6"><header><p className="text-sm font-semibold text-emerald-700">Clinical workspace</p><h1 className="mt-2 text-3xl font-bold text-slate-950">{role} dashboard</h1><p className="mt-2 text-slate-600">Access only the patient and clinical tools assigned to your role.</p></header><div className="grid gap-4 sm:grid-cols-2">{links.map((item) => <Link key={item.to} to={item.to} className={surface + ' p-6'}><h2 className="font-bold text-slate-900">{item.title}</h2><p className="mt-2 text-sm text-slate-600">{item.detail}</p></Link>)}</div></div>;
 }
 
 function AdminDashboard() {
@@ -38,12 +55,9 @@ function ClinicDashboard() {
   const auth = useAuth();
   const canManageAnnouncements = Boolean(auth.user && canAccessPath('/announcements', auth.user.roles));
   const summary = useQuery({ queryKey: ['reports-summary'], queryFn: getReportsSummary });
-  const queue = useQuery({ queryKey: ['dashboard-visit-queue'], queryFn: getVisitQueue });
   const appointments = useQuery({ queryKey: ['dashboard-appointments'], queryFn: getAppointments });
   const inventory = useQuery({ queryKey: ['dashboard-inventory'], queryFn: getMedicines });
   const announcements = useQuery({ queryKey: ['dashboard-announcements'], queryFn: getAnnouncements, enabled: canManageAnnouncements });
-  const waiting = queue.data?.filter((visit) => visit.status === 'OPEN') ?? [];
-  const nowServing = queue.data?.filter((visit) => visit.status === 'IN_CONSULTATION') ?? [];
   const upcoming = appointments.data?.slice(0, 4) ?? [];
   const stockAlerts = inventory.data?.filter((medicine) => medicine.lowStock).length ?? 0;
   const latestAnnouncement = announcements.data?.[0];
@@ -51,33 +65,51 @@ function ClinicDashboard() {
   const metrics = [
     { label: 'Patients', value: summary.data?.patients ?? 0, icon: Users, tone: 'bg-emerald-50 text-emerald-700' },
     { label: "Today's visits", value: summary.data?.visitsToday ?? 0, icon: Activity, tone: 'bg-teal-50 text-teal-700' },
-    { label: 'Waiting', value: waiting.length, icon: Clock3, tone: 'bg-amber-50 text-amber-700' },
     { label: 'Appointments', value: summary.data?.appointmentsUpcoming ?? 0, icon: CalendarDays, tone: 'bg-blue-50 text-blue-700' },
     { label: 'For review', value: (summary.data?.pendingRequirements ?? 0) + (summary.data?.clearancesForReview ?? 0), icon: ClipboardCheck, tone: 'bg-cyan-50 text-cyan-700' },
     { label: 'Low-stock medicines', value: stockAlerts, icon: AlertTriangle, tone: 'bg-rose-50 text-rose-700' },
   ];
 
-  return <div className="space-y-5 pb-4">
-    <header className="relative overflow-hidden rounded-[24px] bg-[linear-gradient(125deg,#064e3b_0%,#08705b_58%,#0f766e_100%)] px-6 py-6 text-white shadow-[0_18px_45px_rgba(6,78,59,0.18)] sm:px-8 sm:py-7">
-      <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full border-[42px] border-white/[0.06]" />
-      <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-[12px] font-bold uppercase tracking-[0.2em] text-emerald-200">Clinic workspace</p><h1 className="mt-2 text-[30px] font-bold tracking-[-0.035em] text-white sm:text-[36px]">Dashboard</h1><p className="mt-1.5 text-[15px] text-emerald-50/80">{today} · Here’s what needs attention today.</p></div><div className="flex flex-wrap gap-2.5"><Link to="/clinic/visits" className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-[13px] font-semibold text-white transition hover:bg-white/15"><Stethoscope className="h-4 w-4" /> Open queue</Link><Link to="/appointments" className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-[13px] font-semibold text-emerald-800 shadow-sm"><CalendarDays className="h-4 w-4" /> Appointments</Link></div></div>
+  return <div className="space-y-7 pb-6">
+    <header className="relative isolate overflow-hidden rounded-[26px] border border-emerald-900/20 bg-[radial-gradient(circle_at_88%_15%,rgba(55,211,174,0.28),transparent_30%),linear-gradient(120deg,#043d31_0%,#075f4d_54%,#087d6b_100%)] px-6 py-8 text-white shadow-[0_22px_55px_rgba(6,78,59,0.2)] sm:px-9 sm:py-9">
+      <div className="pointer-events-none absolute -right-20 -top-28 h-80 w-80 rounded-full border-[48px] border-white/[0.055]" />
+      <div className="pointer-events-none absolute -bottom-28 right-40 h-64 w-64 rounded-full bg-emerald-300/[0.06] blur-3xl" />
+      <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-100"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_0_4px_rgba(110,231,183,0.12)]" /> Clinic workspace</div>
+          <h1 className="mt-4 text-[32px] font-semibold tracking-[-0.045em] text-white sm:text-[40px]">Good day, team</h1>
+          <p className="mt-2 text-[14px] text-emerald-50/75">{today} <span className="mx-1.5 text-emerald-200/50">·</span> Here’s what needs attention today.</p>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          <Link to="/patients" className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-[13px] font-semibold text-white transition hover:bg-white/20">
+            <Search className="h-4 w-4" /> Find patient
+          </Link>
+          <Link to="/appointments" className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-[13px] font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-50">
+            <CalendarDays className="h-4 w-4" /> Appointments
+          </Link>
+        </div>
+      </div>
     </header>
 
-    <section aria-label="Today's clinic summary" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">{metrics.map((metric) => <article key={metric.label} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_25px_rgba(15,54,64,0.045)]"><span className={`grid h-10 w-10 place-items-center rounded-xl ${metric.tone}`}><metric.icon className="h-5 w-5" /></span><p className="mt-4 text-[27px] font-bold leading-none tracking-tight text-slate-950">{summary.isLoading ? '—' : metric.value}</p><p className="mt-2 text-[12px] font-bold uppercase tracking-[0.07em] text-slate-500">{metric.label}</p></article>)}</section>
+    <section aria-label="Today's clinic summary" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      {metrics.map((metric, index) => <article key={metric.label} className="group relative overflow-hidden rounded-[20px] border border-slate-200/70 bg-white p-5 shadow-[0_10px_28px_rgba(15,54,64,0.045)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(15,54,64,0.1)]">
+        <div className={`absolute inset-x-0 top-0 h-1 ${index === 4 ? 'bg-rose-400' : 'bg-emerald-500/70'}`} />
+        <div className="flex items-start justify-between"><span className={`grid h-10 w-10 place-items-center rounded-[13px] ${metric.tone}`}><metric.icon className="h-[18px] w-[18px]" /></span><ArrowRight className="mt-1 h-4 w-4 text-slate-200 transition group-hover:translate-x-0.5 group-hover:text-emerald-600" /></div>
+        <p className="mt-5 text-[30px] font-semibold leading-none tracking-[-0.04em] text-slate-950">{summary.isLoading ? '—' : metric.value}</p>
+        <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400">{metric.label}</p>
+      </article>)}
+    </section>
 
-    <section className="grid gap-5 xl:grid-cols-[1.15fr_.95fr_.8fr]">
+    <section className="grid gap-5 xl:grid-cols-[1.2fr_.85fr]">
       <article className={surface}>
-        <div className="flex items-start justify-between border-b border-slate-100 p-5 sm:px-6"><div><h2 className="text-[17px] font-bold text-slate-950">Today’s Queue</h2><p className="mt-1 text-[14px] text-slate-500">Patients waiting or in consultation.</p></div><Link to="/clinic/visits" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-50">View all <ArrowRight className="h-4 w-4" /></Link></div>
-        <dl className="grid grid-cols-2 border-b border-slate-100 bg-slate-50/70"><div className="px-5 py-4 sm:px-6"><dt className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Now serving</dt><dd className="mt-1 text-2xl font-bold text-teal-700">{nowServing.length}</dd></div><div className="border-l border-slate-100 px-5 py-4 sm:px-6"><dt className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Waiting</dt><dd className="mt-1 text-2xl font-bold text-amber-600">{waiting.length}</dd></div></dl>
-        {queue.data?.length ? <div className="divide-y divide-slate-100">{queue.data.slice(0, 4).map((visit) => <div key={visit.id} className="flex items-center gap-3 px-5 py-3.5 sm:px-6"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-teal-50 text-teal-700"><Stethoscope className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-slate-900">{patientName(visit)}</p><p className="truncate text-[12px] text-slate-500">{visit.chiefComplaint || 'Clinic visit'}</p></div><StatusChip state={visit.status} sx={{ fontSize: 10 }} /></div>)}</div> : <EmptyState icon={CheckCircle2} title="Queue is clear" detail="Checked-in patients will appear here." />}
+        <div className="flex items-start justify-between border-b border-slate-100 p-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Schedule</p><h2 className="mt-1.5 text-[19px] font-semibold tracking-[-0.02em] text-slate-950">Next appointments</h2><p className="mt-1 text-[13px] text-slate-500">Upcoming clinic schedule.</p></div><Link to="/appointments" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-50">View all <ArrowRight className="h-4 w-4" /></Link></div>
+        {upcoming.length ? <div className="space-y-2.5 p-4">{upcoming.map((appointment) => <div key={appointment.id} className="rounded-2xl border border-slate-100 bg-slate-50/55 px-4 py-3.5 transition hover:border-emerald-100 hover:bg-emerald-50/30"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-blue-50 text-blue-700"><CalendarDays className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-slate-900">{patientName(appointment)}</p><p className="mt-0.5 truncate text-[12px] text-slate-500">{appointment.purpose}</p><p className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-slate-600"><Clock3 className="h-3.5 w-3.5 text-emerald-600" />{new Date(appointment.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p></div></div></div>)}</div> : <EmptyState icon={CalendarDays} title="Schedule is open" detail="No upcoming appointments." />}
       </article>
 
-      <article className={surface}>
-        <div className="flex items-start justify-between border-b border-slate-100 p-5"><div><h2 className="text-[17px] font-bold text-slate-950">Next Appointments</h2><p className="mt-1 text-[14px] text-slate-500">Upcoming clinic schedule.</p></div><Link to="/appointments" className="rounded-lg p-2 text-emerald-700 hover:bg-emerald-50" aria-label="View appointments"><ArrowRight className="h-4 w-4" /></Link></div>
-        {upcoming.length ? <div className="divide-y divide-slate-100">{upcoming.map((appointment) => <div key={appointment.id} className="px-5 py-4"><div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700"><CalendarDays className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-slate-900">{patientName(appointment)}</p><p className="mt-0.5 truncate text-[12px] text-slate-500">{appointment.purpose}</p><p className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-slate-600"><Clock3 className="h-3.5 w-3.5" />{new Date(appointment.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p></div></div></div>)}</div> : <EmptyState icon={CalendarDays} title="Schedule is open" detail="No upcoming appointments." />}
-      </article>
-
-      <aside><article className={`${surface} p-5`}><h2 className="text-[17px] font-bold text-slate-950">Needs Attention</h2><div className="mt-4 space-y-2.5"><Link to="/clearances" className="flex items-center gap-3 rounded-xl bg-emerald-50/70 p-3.5 hover:bg-emerald-50"><FileCheck className="h-5 w-5 text-emerald-700" /><div><p className="text-[13px] font-bold text-slate-800">Clearance requests</p><p className="text-[12px] text-slate-500">{(summary.data?.pendingRequirements ?? 0) + (summary.data?.clearancesForReview ?? 0)} evidence and clearance reviews</p></div><ArrowRight className="ml-auto h-4 w-4 text-slate-400" /></Link><Link to="/inventory/medicines" className="flex items-center gap-3 rounded-xl bg-rose-50/70 p-3.5 hover:bg-rose-50"><Package className="h-5 w-5 text-rose-600" /><div><p className="text-[13px] font-bold text-slate-800">Medicine stock</p><p className="text-[12px] text-slate-500">{stockAlerts} alerts</p></div><ArrowRight className="ml-auto h-4 w-4 text-slate-400" /></Link></div></article></aside>
+      <aside className="space-y-5">
+        <article className={`${surface} p-6`}><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Priority queue</p><h2 className="mt-1.5 text-[19px] font-semibold tracking-[-0.02em] text-slate-950">Needs attention</h2><div className="mt-5 space-y-2.5"><Link to="/clearances" className="group flex items-center gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 transition hover:border-emerald-200 hover:bg-emerald-50"><span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm"><FileCheck className="h-4 w-4" /></span><div><p className="text-[13px] font-semibold text-slate-800">Clearance requests</p><p className="mt-0.5 text-[12px] text-slate-500">{(summary.data?.pendingRequirements ?? 0) + (summary.data?.clearancesForReview ?? 0)} evidence and clearance reviews</p></div><ArrowRight className="ml-auto h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5" /></Link><Link to="/inventory/medicines" className="group flex items-center gap-3 rounded-2xl border border-rose-100 bg-rose-50/60 p-4 transition hover:border-rose-200 hover:bg-rose-50"><span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-rose-600 shadow-sm"><Package className="h-4 w-4" /></span><div><p className="text-[13px] font-semibold text-slate-800">Medicine stock</p><p className="mt-0.5 text-[12px] text-slate-500">{stockAlerts} alerts</p></div><ArrowRight className="ml-auto h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5" /></Link></div></article>
+        <article className={`${surface} p-6`}><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Quick access</p><h2 className="mt-1.5 text-[19px] font-semibold tracking-[-0.02em] text-slate-950">Common tasks</h2><div className="mt-5 grid grid-cols-2 gap-2.5"><Link to="/patients" className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 text-[12px] font-semibold text-slate-700 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"><Users className="h-5 w-5 text-emerald-700" /> Patients</Link><Link to="/appointments" className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 text-[12px] font-semibold text-slate-700 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"><Plus className="h-5 w-5 text-emerald-700" /> Book appointment</Link></div></article>
+      </aside>
     </section>
 
     {latestAnnouncement && <section className={`${surface} flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:px-6`}><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Megaphone className="h-5 w-5" /></span><div className="min-w-0 flex-1"><p className="text-[12px] font-bold uppercase tracking-wider text-emerald-700">Latest announcement</p><h2 className="mt-1 truncate text-[15px] font-bold text-slate-900">{latestAnnouncement.title}</h2><p className="mt-1 line-clamp-1 text-[13px] text-slate-500">{latestAnnouncement.body}</p></div><Link to="/announcements" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700">Read updates <ArrowRight className="h-4 w-4" /></Link></section>}

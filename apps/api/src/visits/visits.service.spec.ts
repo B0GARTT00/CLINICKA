@@ -75,36 +75,21 @@ describe('VisitsService', () => {
   });
 
   describe('create', () => {
-    it('should create a visit with queue number 1 when no previous visits exist', async () => {
+    it('should create a visit without queue metadata', async () => {
       mocks.patient.findFirst.mockResolvedValue({ id: 'patient-1' });
       mocks.clinicVisit.findFirst.mockResolvedValue(null);
-      mocks.clinicVisit.create.mockResolvedValue({ id: 'visit-1', patientId: 'patient-1', queueNumber: 1, status: VisitStatus.OPEN });
+      mocks.clinicVisit.create.mockResolvedValue({ id: 'visit-1', patientId: 'patient-1', status: VisitStatus.OPEN });
 
       const result = await service.create({ patientId: 'patient-1', chiefComplaint: 'Headache' }, 'user-1');
 
       expect(mocks.clinicVisit.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ patientId: 'patient-1', queueNumber: 1, status: VisitStatus.OPEN }),
+        data: expect.objectContaining({ patientId: 'patient-1', status: VisitStatus.OPEN }),
         include: { patient: true },
       });
       expect(mocks.auditLog.create).toHaveBeenCalledWith({
         data: { actorId: 'user-1', action: AuditAction.VISIT_CREATED, entity: 'ClinicVisit', entityId: 'visit-1' },
       });
-      expect(result).toEqual({ id: 'visit-1', patientId: 'patient-1', queueNumber: 1, status: VisitStatus.OPEN });
-    });
-
-    it('should create a visit with incremented queue number', async () => {
-      mocks.patient.findFirst.mockResolvedValue({ id: 'patient-1' });
-      mocks.clinicVisit.findFirst
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({ queueNumber: 3 });
-      mocks.clinicVisit.create.mockResolvedValue({ id: 'visit-1', patientId: 'patient-1', queueNumber: 4, status: VisitStatus.OPEN });
-
-      await service.create({ patientId: 'patient-1', chiefComplaint: 'Fever' }, 'user-1');
-
-      expect(mocks.clinicVisit.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ queueNumber: 4 }),
-        include: { patient: true },
-      });
+      expect(result).toEqual({ id: 'visit-1', patientId: 'patient-1', status: VisitStatus.OPEN });
     });
 
     it('should throw NotFoundException when patient does not exist', async () => {
@@ -115,11 +100,11 @@ describe('VisitsService', () => {
     });
   });
 
-  describe('listQueue', () => {
-    it('should return today queue ordered by queueNumber', async () => {
-      const visits = [{ id: 'visit-1', queueNumber: 1 }, { id: 'visit-2', queueNumber: 2 }];
+  describe('listActive', () => {
+    it('should return active visits ordered by visit date', async () => {
+      const visits = [{ id: 'visit-1' }, { id: 'visit-2' }];
       mocks.clinicVisit.findMany.mockResolvedValue(visits);
-      const result = await service.listQueue();
+      const result = await service.listActive();
       expect(result).toEqual(visits);
     });
   });

@@ -94,7 +94,7 @@ export const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   [Permission.OWN_SESSION_MANAGE]: 'End the caller\'s own session.',
   [Permission.CLINICAL_READ]: 'Read clinical encounter data.',
   [Permission.CLINICAL_MANAGE]: 'Create and update clinical encounter data.',
-  [Permission.VISITS_READ]: 'Read the clinic visit queue and visit detail.',
+  [Permission.VISITS_READ]: 'Read active clinic visits and visit detail.',
   [Permission.VISITS_MANAGE]: 'Create, progress, and complete clinic visits.',
   [Permission.EMERGENCIES_READ]: 'List emergency cases.',
   [Permission.EMERGENCIES_MANAGE]: 'Record emergency cases.',
