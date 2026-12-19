@@ -1283,7 +1283,7 @@ export function PatientProfilePage() {
         </div>
         <div className="space-y-5">
           <DocumentsSection patientId={id} />
-          <AuditTrailSection patientId={id} />
+          {userRole === 'ADMIN' && <AuditTrailSection patientId={id} />}
         </div>
       </div>
 
