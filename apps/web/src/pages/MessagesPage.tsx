@@ -7,8 +7,9 @@ import { Button } from '../components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
+import { PatientPicker } from '../components/PatientPicker';
 import { useAuth } from '../hooks/useAuth';
-import { createConversation, downloadPrivateDocument, getConversation, getConversations, getPatients, markConversationRead, reopenConversation, resolveConversation, sendClinicMessage, type ClinicConversation } from '../services/api';
+import { createConversation, downloadPrivateDocument, getConversation, getConversations, markConversationRead, reopenConversation, resolveConversation, sendClinicMessage, type ClinicConversation } from '../services/api';
 
 const topics: { value: ClinicConversation['topic']; label: string }[] = [
   { value: 'APPOINTMENT', label: 'Appointment' }, { value: 'MEDICAL_CERTIFICATE', label: 'Medical certificate' },
@@ -46,7 +47,6 @@ export function MessagesPage() {
   const [replyAttachment, setReplyAttachment] = useState<File | null>(null);
   const conversations = useQuery({ queryKey: ['conversations'], queryFn: getConversations, refetchInterval: 20_000 });
   const detail = useQuery({ queryKey: ['conversation', id], queryFn: () => getConversation(id!), enabled: Boolean(id), refetchInterval: 20_000 });
-  const patients = useQuery({ queryKey: ['message-patients'], queryFn: () => getPatients(undefined, 1, 100), enabled: staff && newOpen });
   const refresh = async () => { await queryClient.invalidateQueries({ queryKey: ['conversations'] }); if (id) await queryClient.invalidateQueries({ queryKey: ['conversation', id] }); await queryClient.invalidateQueries({ queryKey: ['notifications'] }); };
   const [readError, setReadError] = useState(false);
   const [downloadError, setDownloadError] = useState('');
@@ -109,7 +109,10 @@ export function MessagesPage() {
     </Paper>
     <Modal open={staff && newOpen} onClose={() => setNewOpen(false)} title="Message patient" description="The patient will receive a private, content-free notification.">
       <Box component="form" onSubmit={(event) => { event.preventDefault(); if (!create.isPending) create.mutate(); }} sx={{ display: 'grid', gap: 2 }}>
+        <PatientPicker value={draft.patientId} onChange={(patientId) => setDraft({ ...draft, patientId })} disabled={create.isPending} />
+        {/* Legacy static selector retained as a reference while the searchable picker is deployed.
         <TextField select label="Patient" required value={draft.patientId} onChange={(event) => setDraft({ ...draft, patientId: event.target.value })}>{patients.data?.filter((patient) => patient.user).map((patient) => <MenuItem key={patient.id} value={patient.id}>{patient.lastName}, {patient.firstName} · {patient.patientNumber}</MenuItem>)}</TextField>
+        */}
         <TextField select label="Topic" value={draft.topic} onChange={(event) => setDraft({ ...draft, topic: event.target.value as ClinicConversation['topic'] })}>{topics.map((topic) => <MenuItem key={topic.value} value={topic.value}>{topic.label}</MenuItem>)}</TextField>
         <TextField label="Subject" required value={draft.subject} onChange={(event) => setDraft({ ...draft, subject: event.target.value })} slotProps={{ htmlInput: { maxLength: 160 } }} />
         <TextField label="Message" required multiline minRows={5} value={draft.message} onChange={(event) => setDraft({ ...draft, message: event.target.value })} slotProps={{ htmlInput: { maxLength: 5000 } }} />
