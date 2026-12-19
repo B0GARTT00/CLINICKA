@@ -21,7 +21,7 @@ CREATE TABLE `HepatitisVaccineSchedule` (
 );
 
 CREATE INDEX `VaccinationRecord_patientId_vaccineType_receivedAt_idx`
-  ON `VaccinationRecord` (`patientId`, `vaccineType`, `receivedAt`);
+  ON `VaccinationRecord` (`patientId`, `vaccineType`, `administeredAt`);
 
 ALTER TABLE `VaccinationRecord`
   ADD INDEX `VaccinationRecord_scheduleId_idx` (`scheduleId`),

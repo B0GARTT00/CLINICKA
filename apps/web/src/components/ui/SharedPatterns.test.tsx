@@ -27,6 +27,18 @@ describe('shared MUI workflow patterns', () => {
     expect(first.id).not.toBe(second.id);
   });
 
+  it('keeps date labels above the native date input', () => {
+    render(
+      <FormField
+        label="Date received"
+        type="date"
+        slotProps={{ inputLabel: { shrink: true } }}
+      />,
+    );
+
+    expect(screen.getAllByText('Date received')[0]).toHaveClass('MuiInputLabel-shrink');
+  });
+
   it('gives each open modal unique accessible title and description references', () => {
     render(
       <>
