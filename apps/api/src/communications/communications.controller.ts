@@ -25,6 +25,7 @@ const ALL_ROLES = [
   UserRole.CLINIC_NURSE,
   UserRole.CLINIC_STAFF,
   UserRole.DOCTOR,
+  UserRole.DENTIST,
   UserRole.STUDENT,
   UserRole.FACULTY_STAFF,
 ] as const;

@@ -189,4 +189,19 @@ export class PatientsController {
   ) {
     return this.patients.addDocument(id, dto, request.user.id);
   }
+
+  @Get(':id/documents')
+  @Roles(UserRole.CLINIC_NURSE, UserRole.DOCTOR, UserRole.CLINIC_STAFF)
+  @Permissions(Permission.PATIENTS_READ)
+  @ApiOperation({
+    summary: 'List documents for a patient',
+    description: 'Retrieves all documents associated with a patient. Requires patients.read permission.',
+  })
+  @ApiParam({ name: 'id', description: 'Patient ID', example: '123e4567-e89b-12d3-a456-426614174000' })
+  @ApiResponse({ status: 200, description: 'Patient documents retrieved.' })
+  @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
+  @ApiNotFoundResponse({ description: 'Patient not found.' })
+  getDocuments(@Param('id') id: string) {
+    return this.patients.getDocuments(id);
+  }
 }

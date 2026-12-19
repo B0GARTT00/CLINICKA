@@ -343,4 +343,22 @@ export class PatientsService {
     if (!patient || patient.deletedAt) throw new NotFoundException('Patient profile not found.');
     return patient;
   }
+
+  async getDocuments(patientId: string) {
+    await this.ensureExists(patientId);
+    return this.prisma.document.findMany({
+      where: { patientId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        filename: true,
+        mimeType: true,
+        storageKey: true,
+        sizeBytes: true,
+        isPrivate: true,
+        createdById: true,
+        createdAt: true,
+      },
+    });
+  }
 }

@@ -64,8 +64,8 @@ const ROLE_PERMISSIONS: Record<Role['name'], string[]> = {
     'messages.read',
     'messages.manage',
   ],
-  DOCTOR: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'clearances.request', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage'],
-  DENTIST: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage'],
+  DOCTOR: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'clearances.request', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage', 'own_account.read', 'own_session.manage'],
+  DENTIST: ['patients.read', 'patients.manage', 'clinical.read', 'clinical.manage', 'documents.manage', 'visits.manage', 'messages.read', 'messages.manage', 'own_account.read', 'own_session.manage'],
   CLINIC_STAFF: [
     'clinician_tickets.manage',
     'patients.read',

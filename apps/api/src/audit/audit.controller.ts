@@ -22,9 +22,10 @@ export class AuditController {
   })
   @ApiQuery({ name: 'action', required: false, type: String, example: 'PATIENT_UPDATE' })
   @ApiQuery({ name: 'entity', required: false, type: String, example: 'Patient' })
+  @ApiQuery({ name: 'entityId', required: false, type: String, example: '123e4567-e89b-12d3-a456-426614174000' })
   @ApiResponse({ status: 200, description: 'Audit entries retrieved.' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
-  list(@Query('action') action?: string, @Query('entity') entity?: string) {
-    return this.audit.list(action, entity);
+  list(@Query('action') action?: string, @Query('entity') entity?: string, @Query('entityId') entityId?: string) {
+    return this.audit.list(action, entity, entityId);
   }
 }
