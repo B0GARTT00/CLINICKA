@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DOCUMENT_MIME_TYPES, MAX_PRIVATE_DOCUMENT_BYTES, PRIVATE_STORAGE, PrivateStorageAdapter, validateDocumentContent } from './private-storage';
 import { assertPatientOwnership, isClinicalPrincipal } from '../auth/policies/patient-ownership';
 
-export type PrivateDocumentUpload = { filename: string; mimeType: string; contentBase64: string };
+export type PrivateDocumentUpload = { filename: string; mimeType: string; contentBase64: string; expiresAt?: string | Date };
 
 @Injectable()
 export class DocumentsService {
@@ -29,7 +29,7 @@ export class DocumentsService {
     const storageKey = `${prefix}/${randomUUID()}${extension}`;
     await this.storage.put(storageKey, content);
     try {
-      const document = await this.prisma.document.create({ data: { patientId, filename: upload.filename, mimeType: upload.mimeType, storageKey, sizeBytes: content.length, isPrivate: true, createdById: actorId } });
+      const document = await this.prisma.document.create({ data: { patientId, filename: upload.filename, mimeType: upload.mimeType, storageKey, sizeBytes: content.length, isPrivate: true, createdById: actorId, expiresAt: upload.expiresAt ? new Date(upload.expiresAt) : null } });
       await this.audit.record(actorId, AuditAction.CREATE, 'Document', document.id);
       return this.metadata(document);
     } catch (error) {
@@ -90,7 +90,7 @@ export class DocumentsService {
     return document;
   }
 
-  private metadata(document: { id: string; patientId: string | null; filename: string; mimeType: string; sizeBytes: number; isPrivate: boolean; createdAt: Date }) {
-    return { id: document.id, patientId: document.patientId, filename: document.filename, mimeType: document.mimeType, sizeBytes: document.sizeBytes, isPrivate: document.isPrivate, createdAt: document.createdAt };
+  private metadata(document: { id: string; patientId: string | null; filename: string; mimeType: string; sizeBytes: number; isPrivate: boolean; createdAt: Date; expiresAt?: Date | null; createdBy?: { displayName: string; email: string } | null }) {
+    return { id: document.id, patientId: document.patientId, filename: document.filename, mimeType: document.mimeType, sizeBytes: document.sizeBytes, isPrivate: document.isPrivate, createdAt: document.createdAt, expiresAt: document.expiresAt ?? null, createdBy: document.createdBy ?? null };
   }
 }

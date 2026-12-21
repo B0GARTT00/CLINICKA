@@ -17,14 +17,46 @@ export type Patient = {
   studentProfile?: { studentId: string; program: string; yearLevel?: number | null; section?: string | null } | null;
   employeeProfile?: { employeeId: string; department: string; position?: string | null } | null;
   user?: { id: string } | null;
-  allergies?: { id: string; allergen: string; reaction?: string | null; severity?: string | null; isActive: boolean }[];
-  conditions?: { id: string; name: string; isActive: boolean }[];
+  allergies?: { id: string; allergen: string; reaction?: string | null; severity?: string | null; notes?: string | null; isActive: boolean }[];
+  conditions?: { id: string; name: string; diagnosedAt?: string | null; resolvedAt?: string | null; notes?: string | null; isActive: boolean }[];
   emergencyContacts?: { id: string; name: string; relationship: string; phone: string; address?: string | null }[];
-  visits?: { id: string; visitDate: string; chiefComplaint?: string | null; status: string; vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null; pulseRate?: number | null }[] }[];
+  medicalHistories?: { id: string; summary: string; notes?: string | null; recordedAt: string; isActive: boolean }[];
+  visits?: {
+    id: string;
+    visitDate: string;
+    chiefComplaint?: string | null;
+    status: string;
+    notes?: string | null;
+    clinician?: { id: string; displayName: string } | null;
+    vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null; pulseRate?: number | null; respiratoryRate?: number | null; oxygenSaturation?: number | null; heightCm?: number | string | null; weightKg?: number | string | null; recordedAt: string }[];
+    consultations?: {
+      id: string;
+      createdAt: string;
+      subjective?: string | null;
+      objective?: string | null;
+      assessment?: string | null;
+      plan?: string | null;
+      cues?: string | null;
+      nursingDiagnosis?: string | null;
+      nursingIntervention?: string | null;
+      medicalDiagnosis?: string | null;
+      medicalIntervention?: string | null;
+      evaluation?: string | null;
+      clinician?: { id: string; displayName: string } | null;
+      diagnoses?: { id: string; code?: string | null; description: string; notes?: string | null; createdAt: string }[];
+      treatments?: { id: string; description: string; notes?: string | null; createdAt: string }[];
+      prescriptions?: {
+        id: string;
+        instructions?: string | null;
+        createdAt: string;
+        items: { id: string; medicineName: string; dosage: string; frequency: string; duration?: string | null; quantity?: number | null }[];
+      }[];
+    }[];
+  }[];
   vaccinations?: { id: string; vaccineName: string; dose: string; doseNumber?: number | null; vaccineType?: string | null; receivedAt: string; nextDueAt?: string | null; sourceProvider?: string | null }[];
   screenings?: { id: string; screeningType: string; screenedAt: string; result: string; findings?: string | null; recommendations?: string | null }[];
   dentalRecords?: { id: string; examinedAt: string; oralCondition?: string | null; recommendation?: string | null; dentistName?: string | null }[];
-  certificates?: { id: string; type: string; purpose: string; issuedAt: string; validUntil?: string | null; fitnessStatus?: string | null }[];
+  certificates?: { id: string; certificateNumber?: string; type: string; purpose: string; issuedAt: string; validUntil?: string | null; findings?: string | null; remarks?: string | null; recommendations?: string | null; fitnessStatus?: string | null; physicianName?: string | null; issuedBy?: { displayName: string } | null }[];
   clearances?: { id: string; type: string; status: string; createdAt: string; issuedAt?: string | null; academicYear?: { label: string } | null; semester?: { label: string } | null }[];
   healthRecord?: PatientHealthRecord | null;
   archiveStatus?: 'ACTIVE' | 'ARCHIVED';
@@ -150,9 +182,9 @@ export async function login(email: string, password: string) {
   return response.data;
 }
 
-export type SignupAffiliation = { studentId?: string; employeeId?: string; departmentId: string; programId?: string; yearLevel?: number; section?: string };
+export type SignupAffiliation = { studentId?: string; departmentId: string; programId?: string; yearLevel?: number; section?: string };
 
-export async function signup(email: string, displayName: string, password: string, patientType: Patient['type'], affiliation: SignupAffiliation, verificationSessionId?: string) {
+export async function signup(email: string, displayName: string, password: string, patientType: 'STUDENT', affiliation: SignupAffiliation, verificationSessionId?: string) {
   const response = await api.post<{ message: string; verificationUrl?: string }>('/auth/signup', { email, displayName, password, patientType, ...affiliation, verificationSessionId });
   return response.data;
 }
@@ -275,6 +307,8 @@ export type PatientDocument = {
   isPrivate: boolean;
   createdById?: string | null;
   createdAt: string;
+  expiresAt?: string | null;
+  createdBy?: { displayName: string; email: string } | null;
 };
 
 export async function getPatientDocuments(patientId: string) {
@@ -282,18 +316,49 @@ export async function getPatientDocuments(patientId: string) {
   return response.data;
 }
 
+export async function uploadPatientDocument(patientId: string, file: File, expiresAt?: string) {
+  if (!['application/pdf', 'image/png', 'image/jpeg'].includes(file.type)) throw new Error('Choose a PDF, PNG, or JPEG file.');
+  if (file.size === 0 || file.size > 5 * 1024 * 1024) throw new Error('Files must be no larger than 5 MB.');
+  const contentBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(new Error('The selected file could not be read.'));
+    reader.readAsDataURL(file);
+  });
+  return (await api.post<PatientDocument>(`/patients/${patientId}/documents`, { filename: file.name, mimeType: file.type, contentBase64, expiresAt: expiresAt || undefined })).data;
+}
+
+export async function deletePrivateDocument(id: string) { return (await api.delete(`/documents/${id}`)).data; }
+
+export async function previewPrivateDocument(id: string, filename: string) {
+  const response = await api.get<Blob>(`/documents/${id}/content`, { responseType: 'blob' });
+  const url = URL.createObjectURL(response.data);
+  const preview = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!preview) URL.revokeObjectURL(url);
+  else window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  void filename;
+}
+
 export type ClinicVisit = {
   id: string;
   patientId: string;
   visitDate: string;
   chiefComplaint?: string | null;
+  notes?: string | null;
+  cancellationReason?: string | null;
   status: 'OPEN' | 'IN_CONSULTATION' | 'COMPLETED' | 'CANCELLED';
   patient: Pick<Patient, 'id' | 'patientNumber' | 'firstName' | 'lastName'>;
-  vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null }[];
+  vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null; pulseRate?: number | null; respiratoryRate?: number | null; oxygenSaturation?: number | null; heightCm?: number | string | null; weightKg?: number | string | null; recordedAt?: string }[];
+  consultations?: { id: string; createdAt?: string; subjective?: string | null; objective?: string | null; assessment?: string | null; plan?: string | null; diagnoses?: { id: string; description: string }[]; treatments?: { id: string; description: string }[]; prescriptions?: { id: string; instructions?: string | null; items: { id: string; medicineName: string; dosage: string; frequency: string; duration?: string | null }[] }[] }[];
 };
 
 export async function getActiveVisits() {
   const response = await api.get<ClinicVisit[]>('/clinic-visits/active');
+  return response.data;
+}
+
+export async function getClinicVisit(id: string) {
+  const response = await api.get<ClinicVisit>(`/clinic-visits/${id}`);
   return response.data;
 }
 
@@ -307,8 +372,8 @@ export async function recordVitalSigns(id: string, data: Record<string, number>)
   return response.data;
 }
 
-export async function updateVisitStatus(id: string, status: ClinicVisit['status']) {
-  const response = await api.patch<ClinicVisit>(`/clinic-visits/${id}/status`, { status });
+export async function updateVisitStatus(id: string, status: ClinicVisit['status'], cancellationReason?: string) {
+  const response = await api.patch<ClinicVisit>(`/clinic-visits/${id}/status`, { status, cancellationReason });
   return response.data;
 }
 
@@ -357,8 +422,15 @@ export async function updateAppointmentStatus(id: string, status: Appointment['s
   return response.data;
 }
 
+export type AppointmentCheckIn = {
+  appointment: { id: string; status: Appointment['status'] };
+  visit: { id: string };
+  previousStatus: Appointment['status'];
+  timestamp: string;
+};
+
 export async function checkInAppointment(id: string) {
-  const response = await api.post<ClinicVisit>(`/appointments/${id}/check-in`);
+  const response = await api.post<AppointmentCheckIn>(`/appointments/${id}/check-in`);
   return response.data;
 }
 

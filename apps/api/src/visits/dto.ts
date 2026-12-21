@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { VisitStatus } from '@prisma/client';
 
 export class CreateVisitDto {
@@ -23,6 +23,11 @@ export class CreateVisitDto {
 export class UpdateVisitStatusDto {
   @IsEnum(VisitStatus)
   status!: VisitStatus;
+
+  @ValidateIf((dto) => dto.status === VisitStatus.CANCELLED)
+  @IsString()
+  @IsNotEmpty()
+  cancellationReason?: string;
 }
 
 export class CreateVitalSignDto {

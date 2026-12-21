@@ -606,6 +606,7 @@ model ClinicVisit {
   chiefComplaint        String?
   status                VisitStatus            @default(OPEN)
   notes                 String?
+  cancellationReason    String?
   appointmentId         String?                @unique
   appointment           Appointment?           @relation(fields: [appointmentId], references: [id])
   vitalSigns            VitalSign[]
@@ -1076,6 +1077,7 @@ model Document {
   createdById String?
   createdBy   User?                   @relation(fields: [createdById], references: [id])
   createdAt   DateTime                @default(now())
+  expiresAt   DateTime?
 
   @@index([patientId])
 }

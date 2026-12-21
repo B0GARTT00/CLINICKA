@@ -41,7 +41,8 @@ describe('ReportsPage controlled reporting', () => {
   it('shows aggregate data but withholds export from a read-only reporting role', async () => {
     renderPage();
     expect(await screen.findByText('Clinic visits')).toBeInTheDocument();
-    expect(screen.getByText('8')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Visits: 8, Completed: 6, Appointments: 4/i })).toBeInTheDocument();
+    expect(screen.getAllByText('8').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Export aggregate CSV/i })).not.toBeInTheDocument();
     expect(screen.getByText(/restricted to clinic nurses/i)).toBeInTheDocument();
     expect(screen.getByText(/A quick overview of clinic activity/i)).toBeInTheDocument();

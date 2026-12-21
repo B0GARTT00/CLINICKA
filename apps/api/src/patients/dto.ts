@@ -207,4 +207,5 @@ export class CreateDocumentDto {
   @IsString() @MaxLength(255) filename!: string;
   @IsString() mimeType!: string;
   @IsBase64() contentBase64!: string;
+  @IsOptional() @IsDateString() expiresAt?: string;
 }

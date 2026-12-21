@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CalendarPlus, ClipboardPlus, FilePlus2, FileText, Lock, Pencil, Save, ShieldAlert, Trash2, User, Clock, Eye, Stethoscope, Syringe, HeartPulse, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ClipboardPlus, FileText, Lock, Pencil, Save, ShieldAlert, Trash2, User, Clock, Eye, Stethoscope, Syringe, HeartPulse, ChevronDown, Upload, Download } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -32,6 +32,10 @@ import {
   getPatient,
   getPatientDocuments,
   getAuditLogs,
+  downloadPrivateDocument,
+  previewPrivateDocument,
+  uploadPatientDocument,
+  deletePrivateDocument,
   updatePatient,
   updatePatientHealthRecord,
   updateMyPatientHealthRecord,
@@ -41,6 +45,7 @@ import {
   type DatedClinicalEntry,
   type HealthRecordChecklist,
 } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 
 const medicalConditions = [
   'Allergy', 'Asthma', 'Anemia', 'Fainting', 'Behavioral problem', 'Hearing problem',
@@ -69,8 +74,8 @@ const labItems = [
   'Uric acid', 'Cholesterol', 'ECG',
 ];
 
-type UserRole = 'PATIENT' | 'NURSE' | 'DOCTOR' | 'ADMIN';
-type FieldPermission = 'patient' | 'nurse' | 'doctor' | 'readonly';
+type UserRole = 'PATIENT' | 'NURSE' | 'DOCTOR' | 'ADMIN' | 'CLINIC_STAFF' | 'DENTIST';
+type FieldPermission = 'patient' | 'nurse' | 'doctor' | 'clinicStaff' | 'readonly';
 
 interface FieldConfig {
   permission: FieldPermission;
@@ -79,18 +84,18 @@ interface FieldConfig {
 }
 
 const fieldPermissions: Record<string, FieldConfig> = {
-  firstName: { permission: 'readonly', label: 'First Name' },
-  middleName: { permission: 'readonly', label: 'Middle Name' },
-  lastName: { permission: 'readonly', label: 'Last Name' },
-  email: { permission: 'patient', label: 'Email' },
-  phone: { permission: 'patient', label: 'Mobile Number' },
-  landline: { permission: 'patient', label: 'Landline' },
-  address: { permission: 'patient', label: 'Address' },
-  sex: { permission: 'patient', label: 'Sex' },
+  firstName: { permission: 'clinicStaff', label: 'First Name' },
+  middleName: { permission: 'clinicStaff', label: 'Middle Name' },
+  lastName: { permission: 'clinicStaff', label: 'Last Name' },
+  email: { permission: 'clinicStaff', label: 'Email' },
+  phone: { permission: 'clinicStaff', label: 'Mobile Number' },
+  landline: { permission: 'clinicStaff', label: 'Landline' },
+  address: { permission: 'clinicStaff', label: 'Address' },
+  sex: { permission: 'clinicStaff', label: 'Sex' },
   birthDate: { permission: 'readonly', label: 'Date of Birth' },
-  institutionalId: { permission: 'readonly', label: 'Student/Employee ID' },
-  programDepartment: { permission: 'readonly', label: 'Program/Department' },
-  yearLevel: { permission: 'readonly', label: 'Year Level' },
+  institutionalId: { permission: 'clinicStaff', label: 'Student/Employee ID' },
+  programDepartment: { permission: 'clinicStaff', label: 'Program/Department' },
+  yearLevel: { permission: 'clinicStaff', label: 'Year Level' },
   guardianName: { permission: 'patient', label: 'Parent/Guardian' },
   spouseName: { permission: 'patient', label: 'Spouse' },
   nationality: { permission: 'patient', label: 'Nationality' },
@@ -114,20 +119,13 @@ const fieldPermissions: Record<string, FieldConfig> = {
   emergencyContacts: { permission: 'patient', label: 'Emergency Contacts' },
 };
 
-function getCurrentUserRole(): UserRole {
-  const stored = localStorage.getItem('clinicka.user');
-  if (!stored) return 'PATIENT';
-  try {
-    const user = JSON.parse(stored);
-    const roles = user.roles || [];
-    if (roles.includes('ADMINISTRATOR')) return 'ADMIN';
-    if (roles.includes('DOCTOR')) return 'DOCTOR';
-    if (roles.includes('CLINIC_NURSE')) return 'NURSE';
-    if (roles.includes('CLINIC_STAFF')) return 'NURSE';
-    return 'PATIENT';
-  } catch {
-    return 'PATIENT';
-  }
+function getCurrentUserRole(roles: string[] = []): UserRole {
+  if (roles.includes('ADMINISTRATOR')) return 'ADMIN';
+  if (roles.includes('DOCTOR')) return 'DOCTOR';
+  if (roles.includes('CLINIC_NURSE')) return 'NURSE';
+  if (roles.includes('CLINIC_STAFF')) return 'CLINIC_STAFF';
+  if (roles.includes('DENTIST')) return 'DENTIST';
+  return 'PATIENT';
 }
 
 function canEdit(field: string, userRole: UserRole): boolean {
@@ -138,15 +136,17 @@ function canEdit(field: string, userRole: UserRole): boolean {
   if (permission === 'patient') return userRole === 'PATIENT' || userRole === 'ADMIN';
   if (permission === 'nurse') return userRole === 'NURSE' || userRole === 'DOCTOR' || userRole === 'ADMIN';
   if (permission === 'doctor') return userRole === 'DOCTOR' || userRole === 'ADMIN';
+  if (permission === 'clinicStaff') return userRole === 'NURSE' || userRole === 'CLINIC_STAFF';
   return false;
 }
 
-function getPermissionIcon(permission: FieldPermission, userRole: UserRole, editable: boolean) {
-  if (!editable) return <Tooltip title="Read-only"><Lock className="h-3.5 w-3.5 text-medical-300" /></Tooltip>;
-  if (permission === 'patient') return <Tooltip title="Patient-editable"><User className="h-3.5 w-3.5 text-brokenshire-600" /></Tooltip>;
-  if (permission === 'nurse') return <Tooltip title="Nurse-editable"><Stethoscope className="h-3.5 w-3.5 text-medical-600" /></Tooltip>;
-  if (permission === 'doctor') return <Tooltip title="Doctor-editable"><Syringe className="h-3.5 w-3.5 text-danger-600" /></Tooltip>;
-  return <Tooltip title="Read-only"><Lock className="h-3.5 w-3.5 text-medical-300" /></Tooltip>;
+function getPermissionIcon(permission: FieldPermission, _userRole: UserRole, editable: boolean) {
+  if (!editable) return <Lock className="h-3.5 w-3.5 text-medical-300" />;
+  if (permission === 'patient') return <User className="h-3.5 w-3.5 text-brokenshire-600" />;
+  if (permission === 'nurse') return <Stethoscope className="h-3.5 w-3.5 text-medical-600" />;
+  if (permission === 'doctor') return <Syringe className="h-3.5 w-3.5 text-danger-600" />;
+  if (permission === 'clinicStaff') return <Stethoscope className="h-3.5 w-3.5 text-medical-600" />;
+  return <Lock className="h-3.5 w-3.5 text-medical-300" />;
 }
 
 const emptyRecord: PatientHealthRecordInput = {
@@ -550,33 +550,6 @@ export function RecordEditor({ patientId, initial, onClose, selfService = false,
   );
 }
 
-function PermissionLegend({ userRole }: { userRole: UserRole }) {
-  return (
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, p: 2, borderRadius: 1, border: 1, borderColor: 'divider', backgroundColor: 'background.default' }}>
-      <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.secondary' }}>Field permissions:</Typography>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <User className="h-3.5 w-3.5 text-brokenshire-600" />
-        <Typography variant="caption" sx={{ color: 'text.secondary' }}>Patient-editable</Typography>
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <Stethoscope className="h-3.5 w-3.5 text-medical-600" />
-        <Typography variant="caption" sx={{ color: 'text.secondary' }}>Nurse-editable</Typography>
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <Syringe className="h-3.5 w-3.5 text-danger-600" />
-        <Typography variant="caption" sx={{ color: 'text.secondary' }}>Doctor-editable</Typography>
-      </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <Lock className="h-3.5 w-3.5 text-medical-300" />
-        <Typography variant="caption" sx={{ color: 'text.secondary' }}>Read-only</Typography>
-      </Box>
-      <Typography variant="caption" sx={{ color: 'text.secondary', ml: 1 }}>
-        Your role: <strong>{userRole}</strong>
-      </Typography>
-    </Box>
-  );
-}
-
 function SectionCard({ title, description, children, icon, alert, action }: {
   title: string;
   description?: string;
@@ -596,14 +569,14 @@ function SectionCard({ title, description, children, icon, alert, action }: {
   );
 }
 
-function DemographicsSection({ patient, userRole }: { patient: Patient; userRole: UserRole }) {
-  const config = fieldPermissions;
-
+function DemographicsSection({ patient }: { patient: Patient }) {
   return (
     <SectionCard title="Demographics & Emergency Contacts">
       <Grid container spacing={3} sx={{ mb: 2 }}>
         <Grid size={{ xs: 12, sm: 6 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Identity</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Identity</Typography>
+          </Box>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
             {([
               ['firstName', 'First Name'],
@@ -614,21 +587,20 @@ function DemographicsSection({ patient, userRole }: { patient: Patient; userRole
             ] as const).map(([field, label]) => (
               <Box key={field} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{ minWidth: 140, color: 'text.secondary', fontSize: 13 }}>{label}</Box>
-                <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ flex: 1 }}>
                   <Typography variant="body2">
                     {field === 'birthDate' ? (patient[field as keyof Patient] ? new Date(patient[field as keyof Patient] as string).toLocaleDateString() : 'Not recorded')
                       : (patient[field as keyof Patient] as string) || 'Not recorded'}
                   </Typography>
-                  <Tooltip title={config[field]?.label || field}>
-                    {getPermissionIcon(config[field]?.permission || 'readonly', userRole, canEdit(field, userRole))}
-                  </Tooltip>
                 </Box>
               </Box>
             ))}
           </Box>
         </Grid>
         <Grid size={{ xs: 12, sm: 6 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Contact & Institutional</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Contact & Institutional</Typography>
+          </Box>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
             {([
               ['email', 'Institutional Email'],
@@ -649,11 +621,8 @@ function DemographicsSection({ patient, userRole }: { patient: Patient; userRole
               return (
                 <Box key={field} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Box sx={{ minWidth: 140, color: 'text.secondary', fontSize: 13 }}>{label}</Box>
-                  <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ flex: 1 }}>
                     <Typography variant="body2">{value || 'Not recorded'}</Typography>
-                    <Tooltip title={config[field]?.label || field}>
-                      {getPermissionIcon(config[field]?.permission || 'readonly', userRole, canEdit(field, userRole))}
-                    </Tooltip>
                   </Box>
                 </Box>
               );
@@ -662,7 +631,9 @@ function DemographicsSection({ patient, userRole }: { patient: Patient; userRole
         </Grid>
       </Grid>
       <Divider sx={{ my: 2 }} />
-      <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Emergency Contacts</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Emergency Contacts</Typography>
+      </Box>
       {patient.emergencyContacts?.length ? (
         <TableContainer>
           <Table size="small">
@@ -672,11 +643,6 @@ function DemographicsSection({ patient, userRole }: { patient: Patient; userRole
                 <TableCell>Relationship</TableCell>
                 <TableCell>Phone</TableCell>
                 <TableCell>Address</TableCell>
-                <TableCell>
-                  <Tooltip title={config.emergencyContacts?.label || 'Emergency Contacts'}>
-                    {getPermissionIcon(config.emergencyContacts?.permission || 'readonly', userRole, canEdit('emergencyContacts', userRole))}
-                  </Tooltip>
-                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -686,11 +652,6 @@ function DemographicsSection({ patient, userRole }: { patient: Patient; userRole
                   <TableCell>{contact.relationship}</TableCell>
                   <TableCell>{contact.phone}</TableCell>
                   <TableCell>{contact.address || '-'}</TableCell>
-                  <TableCell>
-                    <Tooltip title={config.emergencyContacts?.label || 'Emergency Contacts'}>
-                      {getPermissionIcon(config.emergencyContacts?.permission || 'readonly', userRole, canEdit('emergencyContacts', userRole))}
-                    </Tooltip>
-                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -703,53 +664,109 @@ function DemographicsSection({ patient, userRole }: { patient: Patient; userRole
   );
 }
 
-function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole: UserRole }) {
-  const config = fieldPermissions;
+function prescribedMedicationRecords(patient: Patient) {
+  return (patient.visits || [])
+    .flatMap((visit) => (visit.consultations || []).flatMap((consultation) =>
+      (consultation.prescriptions || []).flatMap((prescription) =>
+        prescription.items.map((item) => ({
+          ...item,
+          prescribedAt: prescription.createdAt || consultation.createdAt,
+          visitDate: visit.visitDate,
+          prescriber: consultation.clinician?.displayName || visit.clinician?.displayName,
+          instructions: prescription.instructions,
+        })),
+      ),
+    ))
+    .sort((a, b) => new Date(b.prescribedAt).getTime() - new Date(a.prescribedAt).getTime());
+}
+
+function ClinicalDataSection({ patient }: { patient: Patient }) {
   const healthRecord = patient.healthRecord;
+  const medicationRecords = prescribedMedicationRecords(patient);
 
   return (
     <SectionCard title="Clinical Data" icon={<HeartPulse className="h-4 w-4" />}>
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, lg: 6 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Allergies</Typography>
-          {patient.allergies?.filter((a) => a.isActive).length ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Allergies</Typography>
+          </Box>
+          {patient.allergies?.length ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {patient.allergies!.filter((a) => a.isActive).map((allergy) => (
-                <Paper key={allergy.id} variant="outlined" sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 2, borderLeft: 3, borderLeftColor: 'error.main' }}>
+              {patient.allergies.map((allergy) => (
+                <Paper key={allergy.id} variant="outlined" sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 2, borderLeft: 3, borderLeftColor: allergy.isActive ? 'error.main' : 'divider' }}>
                   <ShieldAlert className="h-5 w-5 text-error-main shrink-0" />
                   <Box sx={{ flex: 1 }}>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>{allergy.allergen}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {allergy.reaction || 'Reaction not specified'} {allergy.severity ? `· Severity: ${allergy.severity}` : ''}
+                      {allergy.notes ? ` · ${allergy.notes}` : ''}
                     </Typography>
                   </Box>
-                  <Tooltip title={config.allergies?.label || 'Allergies'}>
-                    {getPermissionIcon(config.allergies?.permission || 'readonly', userRole, canEdit('allergies', userRole))}
-                  </Tooltip>
+                  <Chip size="small" label={allergy.isActive ? 'Active' : 'Historical'} color={allergy.isActive ? 'error' : 'default'} variant="outlined" />
                 </Paper>
               ))}
             </Box>
           ) : (
-            <Alert severity="info">No active allergies recorded.</Alert>
+            <Alert severity="info">No allergy records.</Alert>
           )}
 
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, mt: 3, color: 'primary.main' }}>Medical Conditions</Typography>
-          {patient.conditions?.filter((c) => c.isActive).length ? (
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {patient.conditions!.filter((c) => c.isActive).map((condition) => (
-                <Chip key={condition.id} label={condition.name} size="small" variant="outlined" color="warning" />
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, mt: 3 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Medical Conditions</Typography>
+          </Box>
+          {patient.conditions?.length ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {patient.conditions.map((condition) => (
+                <Paper key={condition.id} variant="outlined" sx={{ p: 1.5, display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
+                  <Box sx={{ flex: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{condition.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {condition.diagnosedAt ? `Diagnosed ${new Date(condition.diagnosedAt).toLocaleDateString()}` : 'Diagnosis date not recorded'}
+                      {condition.resolvedAt ? ` · Resolved ${new Date(condition.resolvedAt).toLocaleDateString()}` : ''}
+                      {condition.notes ? ` · ${condition.notes}` : ''}
+                    </Typography>
+                  </Box>
+                  <Chip size="small" label={condition.isActive ? 'Active' : 'Historical'} color={condition.isActive ? 'warning' : 'default'} variant="outlined" />
+                </Paper>
               ))}
             </Box>
           ) : (
-            <Alert severity="info">No active medical conditions recorded.</Alert>
+            <Alert severity="info">No medical conditions recorded.</Alert>
           )}
 
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, mt: 3, color: 'primary.main' }}>Current Medications</Typography>
-          <Alert severity="info">Medication tracking to be implemented via prescriptions in consultations.</Alert>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, mt: 3 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Current Medications</Typography>
+          </Box>
+          <Alert severity="info">
+            Active or discontinued status is not tracked separately. Entries below are historical prescriptions and should not be treated as a confirmed current medication list.
+          </Alert>
+          {medicationRecords.length ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {medicationRecords.map((medication) => (
+                <Paper key={medication.id} variant="outlined" sx={{ p: 1.5 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{medication.medicineName}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Prescribed {new Date(medication.prescribedAt).toLocaleDateString()}
+                    </Typography>
+                  </Box>
+                  <Typography variant="body2" color="text.secondary">
+                    {[medication.dosage, medication.frequency, medication.duration, medication.quantity ? `Qty ${medication.quantity}` : ''].filter(Boolean).join(' · ') || 'Prescription details not recorded'}
+                  </Typography>
+                  {medication.prescriber && <Typography variant="caption" color="text.secondary">Prescriber: {medication.prescriber}</Typography>}
+                  {medication.instructions && <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">Instructions: {medication.instructions}</Typography>}
+                </Paper>
+              ))}
+            </Box>
+          ) : (
+            <Typography variant="body2" color="text.secondary">No prescriptions recorded.</Typography>
+          )}
         </Grid>
 
         <Grid size={{ xs: 12, lg: 6 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Vaccinations</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Vaccinations</Typography>
+          </Box>
           {patient.vaccinations?.length ? (
             <TableContainer>
               <Table size="small">
@@ -757,13 +774,9 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                   <TableRow>
                     <TableCell>Vaccine</TableCell>
                     <TableCell>Dose</TableCell>
-                    <TableCell>Date</TableCell>
+                    <TableCell>Received</TableCell>
+                    <TableCell>Next due</TableCell>
                     <TableCell>Provider</TableCell>
-                    <TableCell>
-                      <Tooltip title={config.vaccinations?.label || 'Vaccinations'}>
-                        {getPermissionIcon(config.vaccinations?.permission || 'readonly', userRole, canEdit('vaccinations', userRole))}
-                      </Tooltip>
-                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -772,12 +785,8 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                       <TableCell>{v.vaccineName}</TableCell>
                       <TableCell>{v.dose}</TableCell>
                       <TableCell>{new Date(v.receivedAt).toLocaleDateString()}</TableCell>
+                      <TableCell>{v.nextDueAt ? new Date(v.nextDueAt).toLocaleDateString() : '-'}</TableCell>
                       <TableCell>{v.sourceProvider || '-'}</TableCell>
-                      <TableCell>
-                        <Tooltip title={config.vaccinations?.label || 'Vaccinations'}>
-                          {getPermissionIcon(config.vaccinations?.permission || 'readonly', userRole, canEdit('vaccinations', userRole))}
-                        </Tooltip>
-                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -787,7 +796,9 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
             <Alert severity="info">No vaccination records.</Alert>
           )}
 
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, mt: 3, color: 'primary.main' }}>Health Screenings</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, mt: 3 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Health Screenings</Typography>
+          </Box>
           {patient.screenings?.length ? (
             <TableContainer>
               <Table size="small">
@@ -797,11 +808,7 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                     <TableCell>Date</TableCell>
                     <TableCell>Result</TableCell>
                     <TableCell>Findings</TableCell>
-                    <TableCell>
-                      <Tooltip title={config.screenings?.label || 'Screenings'}>
-                        {getPermissionIcon(config.screenings?.permission || 'readonly', userRole, canEdit('screenings', userRole))}
-                      </Tooltip>
-                    </TableCell>
+                    <TableCell>Recommendations</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -813,11 +820,7 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                         <Badge variant={s.result === 'NORMAL' ? 'success' : s.result === 'ABNORMAL' ? 'danger' : 'neutral'}>{s.result}</Badge>
                       </TableCell>
                       <TableCell>{s.findings || '-'}</TableCell>
-                      <TableCell>
-                        <Tooltip title={config.screenings?.label || 'Screenings'}>
-                          {getPermissionIcon(config.screenings?.permission || 'readonly', userRole, canEdit('screenings', userRole))}
-                        </Tooltip>
-                      </TableCell>
+                      <TableCell>{s.recommendations || '-'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -830,11 +833,16 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
 
         <Grid size={{ xs: 12 }}>
           <Divider sx={{ my: 2 }} />
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Health Record (Structured Clinical Form)</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Health Record (Structured Clinical Form)</Typography>
+            <Typography variant="caption" color="text.secondary">Patient history and clinician examination entries are separately owned.</Typography>
+          </Box>
           {healthRecord ? (
             <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, 1fr)' } }}>
               <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>History (Patient-entered)</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>History</Typography>
+                </Box>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {([
                     ['presentHistory', 'Present History'],
@@ -849,9 +857,6 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                       <Box key={field} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                           <Typography variant="body2" sx={{ fontWeight: 600 }}>{label}</Typography>
-                          <Tooltip title={config[field]?.label || field}>
-                            {getPermissionIcon(config[field]?.permission || 'readonly', userRole, canEdit(field, userRole))}
-                          </Tooltip>
                         </Box>
                         <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>
                           {typeof value === 'object' && value !== null
@@ -866,7 +871,7 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                 </Box>
               </Box>
               <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>Examinations (Clinician-entered)</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>Examinations (clinician-entered)</Typography>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {([
                     ['physicalExamination', 'Physical Examination'],
@@ -878,9 +883,6 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
                       <Box key={field} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                           <Typography variant="body2" sx={{ fontWeight: 600 }}>{label}</Typography>
-                          <Tooltip title={config[field]?.label || field}>
-                            {getPermissionIcon(config[field]?.permission || 'readonly', userRole, canEdit(field, userRole))}
-                          </Tooltip>
                         </Box>
                         {entries.length ? (
                           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, maxHeight: 300, overflow: 'auto' }}>
@@ -908,15 +910,43 @@ function ClinicalDataSection({ patient, userRole }: { patient: Patient; userRole
             <Alert severity="info">Health record not started.</Alert>
           )}
         </Grid>
+        <Grid size={{ xs: 12 }}>
+          <Divider sx={{ my: 2 }} />
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'primary.main' }}>Previous Medical History</Typography>
+            <Chip size="small" variant="outlined" label="Read-only historical information" />
+          </Box>
+          {patient.medicalHistories?.length ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {patient.medicalHistories.map((history) => (
+                <Paper key={history.id} variant="outlined" sx={{ p: 1.5 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{history.summary}</Typography>
+                    <Typography variant="caption" color="text.secondary">{new Date(history.recordedAt).toLocaleDateString()}</Typography>
+                  </Box>
+                  {history.notes && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{history.notes}</Typography>}
+                  {!history.isActive && <Chip size="small" label="Historical" sx={{ mt: 1 }} />}
+                </Paper>
+              ))}
+            </Box>
+          ) : (
+            <Alert severity="info">No previous medical-history entries recorded.</Alert>
+          )}
+        </Grid>
       </Grid>
     </SectionCard>
   );
 }
 
 function EncounterHistorySection({ patient }: { patient: Patient }) {
+  const [selectedTab, setSelectedTab] = useState('visits');
+  const consultations = (patient.visits || []).flatMap((visit) =>
+    (visit.consultations || []).map((consultation) => ({ visit, consultation })),
+  );
+
   return (
-    <SectionCard title="Encounter History" icon={<Stethoscope className="h-4 w-4" />}>
-      <Tabs defaultValue="visits" sx={{ mb: 2 }}>
+    <SectionCard title="Encounter History" description="Clinical encounters and issued documents are historical, read-only records." icon={<Stethoscope className="h-4 w-4" />}>
+      <Tabs value={selectedTab} onChange={(_, value: string) => setSelectedTab(value)} sx={{ mb: 2 }} variant="scrollable" scrollButtons="auto">
         <Tab value="visits" label="Clinic Visits" />
         <Tab value="consultations" label="Consultations" />
         <Tab value="certificates" label="Certificates" />
@@ -925,7 +955,7 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
       </Tabs>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <div id="visits">
+        {selectedTab === 'visits' && <Box id="visits">
           <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Clinic Visits</Typography>
           {patient.visits?.length ? (
             <TableContainer>
@@ -935,6 +965,7 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
                     <TableCell>Date</TableCell>
                     <TableCell>Chief Complaint</TableCell>
                     <TableCell>Status</TableCell>
+                    <TableCell>Clinician</TableCell>
                     <TableCell>Vital Signs</TableCell>
                   </TableRow>
                 </TableHead>
@@ -944,12 +975,26 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
                       <TableCell>{new Date(visit.visitDate).toLocaleDateString()}</TableCell>
                       <TableCell>{visit.chiefComplaint || 'Clinic visit'}</TableCell>
                       <TableCell><StatusChip state={visit.status as 'OPEN' | 'IN_CONSULTATION' | 'COMPLETED' | 'CANCELLED' | 'ARCHIVED'} /></TableCell>
+                      <TableCell>{visit.clinician?.displayName || '-'}</TableCell>
                       <TableCell>
                         {visit.vitalSigns && visit.vitalSigns.length > 0 ? (
-                          <Box sx={{ display: 'flex', gap: 2, fontSize: 12 }}>
-                            {visit.vitalSigns[0].temperatureC && `Temp: ${visit.vitalSigns[0].temperatureC}°C`}
-                            {visit.vitalSigns[0].systolicBp && visit.vitalSigns[0].diastolicBp && ` BP: ${visit.vitalSigns[0].systolicBp}/${visit.vitalSigns[0].diastolicBp}`}
-                            {visit.vitalSigns[0].pulseRate && ` PR: ${visit.vitalSigns[0].pulseRate}`}
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                            {visit.vitalSigns.map((vital) => {
+                              const values = [
+                                vital.temperatureC != null ? `Temp ${vital.temperatureC}°C` : '',
+                                vital.systolicBp != null && vital.diastolicBp != null ? `BP ${vital.systolicBp}/${vital.diastolicBp}` : '',
+                                vital.pulseRate != null ? `Pulse ${vital.pulseRate}` : '',
+                                vital.respiratoryRate != null ? `Resp ${vital.respiratoryRate}` : '',
+                                vital.oxygenSaturation != null ? `SpO2 ${vital.oxygenSaturation}%` : '',
+                                vital.heightCm != null ? `Height ${vital.heightCm} cm` : '',
+                                vital.weightKg != null ? `Weight ${vital.weightKg} kg` : '',
+                              ].filter(Boolean);
+                              return (
+                                <Typography key={vital.id} variant="caption" color="text.secondary">
+                                  {new Date(vital.recordedAt).toLocaleString()}: {values.join(' · ') || 'No measurements'}
+                                </Typography>
+                              );
+                            })}
                           </Box>
                         ) : (
                           <Typography variant="caption" color="text.secondary">Not recorded</Typography>
@@ -963,14 +1008,79 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
           ) : (
             <Alert severity="info">No clinic visits recorded.</Alert>
           )}
-        </div>
+        </Box>}
 
-        <div id="consultations" style={{ display: 'none' }}>
+        {selectedTab === 'consultations' && <Box id="consultations">
           <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Consultations</Typography>
-          <Alert severity="info">Consultation details are available within each clinic visit. Click a visit to expand.</Alert>
-        </div>
+          {consultations.length ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+              {consultations.map(({ visit, consultation }) => (
+                <Paper key={consultation.id} variant="outlined" sx={{ p: 2 }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+                    <Typography variant="subtitle2">{new Date(visit.visitDate).toLocaleDateString()} · {visit.chiefComplaint || 'Clinic visit'}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {consultation.clinician?.displayName || visit.clinician?.displayName || 'Clinician not recorded'}
+                    </Typography>
+                  </Box>
+                  {([
+                    ['Subjective', consultation.subjective],
+                    ['Objective', consultation.objective],
+                    ['Assessment', consultation.assessment],
+                    ['Plan', consultation.plan],
+                    ['Nursing diagnosis', consultation.nursingDiagnosis],
+                    ['Nursing intervention', consultation.nursingIntervention],
+                    ['Medical diagnosis', consultation.medicalDiagnosis],
+                    ['Medical intervention', consultation.medicalIntervention],
+                    ['Evaluation', consultation.evaluation],
+                    ['Cues', consultation.cues],
+                  ] as const).filter(([, value]) => value).map(([label, value]) => (
+                    <Box key={label} sx={{ mb: 1 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700 }}>{label}</Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>{value}</Typography>
+                    </Box>
+                  ))}
+                  {consultation.diagnoses?.length ? (
+                    <Box sx={{ mb: 1 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700 }}>Diagnoses</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {consultation.diagnoses.map((diagnosis) => [
+                          diagnosis.code,
+                          diagnosis.description,
+                          diagnosis.notes,
+                        ].filter(Boolean).join(' — ')).join('; ')}
+                      </Typography>
+                    </Box>
+                  ) : null}
+                  {consultation.treatments?.length ? (
+                    <Box sx={{ mb: 1 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700 }}>Treatments</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {consultation.treatments.map((treatment) => [treatment.description, treatment.notes].filter(Boolean).join(' — ')).join('; ')}
+                      </Typography>
+                    </Box>
+                  ) : null}
+                  {consultation.prescriptions?.flatMap((prescription) => prescription.items).length ? (
+                    <Box>
+                      <Typography variant="caption" sx={{ fontWeight: 700 }}>Prescriptions</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {consultation.prescriptions.map((prescription) => {
+                          const items = prescription.items
+                            .map((item) => `${item.medicineName} — ${[item.dosage, item.frequency, item.duration].filter(Boolean).join(', ')}`)
+                            .join('; ');
+                          return [items, prescription.instructions].filter(Boolean).join(' · ');
+                        }).join('; ')}
+                      </Typography>
+                    </Box>
+                  ) : null}
+                </Paper>
+              ))}
+            </Box>
+          ) : (
+            <Alert severity="info">No consultations recorded.</Alert>
+          )}
+        </Box>}
 
-        <div id="certificates">
+        {selectedTab === 'certificates' && <Box id="certificates">
           <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Medical Certificates</Typography>
           {patient.certificates?.length ? (
             <TableContainer>
@@ -978,22 +1088,28 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
                 <TableHead>
                   <TableRow>
                     <TableCell>Type</TableCell>
+                    <TableCell>Certificate #</TableCell>
                     <TableCell>Purpose</TableCell>
                     <TableCell>Issued</TableCell>
                     <TableCell>Valid Until</TableCell>
                     <TableCell>Fitness Status</TableCell>
+                    <TableCell>Findings / Recommendations</TableCell>
+                    <TableCell>Issued By</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {patient.certificates!.slice().sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime()).map((cert) => (
                     <TableRow key={cert.id} hover>
                       <TableCell>{cert.type.replace(/_/g, ' ')}</TableCell>
+                      <TableCell>{cert.certificateNumber || '-'}</TableCell>
                       <TableCell>{cert.purpose}</TableCell>
                       <TableCell>{new Date(cert.issuedAt).toLocaleDateString()}</TableCell>
                       <TableCell>{cert.validUntil ? new Date(cert.validUntil).toLocaleDateString() : '-'}</TableCell>
                       <TableCell>
                         {cert.fitnessStatus && <Badge variant={cert.fitnessStatus === 'FIT' ? 'success' : 'warning'}>{cert.fitnessStatus}</Badge>}
                       </TableCell>
+                      <TableCell>{[cert.findings, cert.recommendations, cert.remarks].filter(Boolean).join(' · ') || '-'}</TableCell>
+                      <TableCell>{cert.issuedBy?.displayName || cert.physicianName || '-'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -1002,9 +1118,9 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
           ) : (
             <Alert severity="info">No certificates issued.</Alert>
           )}
-        </div>
+        </Box>}
 
-        <div id="clearances" style={{ display: 'none' }}>
+        {selectedTab === 'clearances' && <Box id="clearances">
           <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Clearances</Typography>
           {patient.clearances?.length ? (
             <TableContainer>
@@ -1034,9 +1150,9 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
           ) : (
             <Alert severity="info">No clearances recorded.</Alert>
           )}
-        </div>
+        </Box>}
 
-        <div id="dental" style={{ display: 'none' as const }}>
+        {selectedTab === 'dental' && <Box id="dental">
           <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'primary.main' }}>Dental Records</Typography>
           {patient.dentalRecords?.length ? (
             <TableContainer>
@@ -1064,23 +1180,44 @@ function EncounterHistorySection({ patient }: { patient: Patient }) {
           ) : (
             <Alert severity="info">No dental records.</Alert>
           )}
-        </div>
+        </Box>}
       </Box>
     </SectionCard>
   );
 }
 
 function DocumentsSection({ patientId }: { patientId: string }) {
-  const { data: documents, isLoading } = useQuery({
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [expiresAt, setExpiresAt] = useState('');
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const { data: documents, isLoading, isError } = useQuery({
     queryKey: ['patient-documents', patientId],
     queryFn: () => getPatientDocuments(patientId),
     enabled: !!patientId,
   });
+  const download = useMutation({
+    mutationFn: ({ id, filename }: { id: string; filename: string }) => downloadPrivateDocument(id, filename),
+  });
+  const upload = useMutation({ mutationFn: () => uploadPatientDocument(patientId, file!, expiresAt), onSuccess: async () => { setFile(null); setExpiresAt(''); await queryClient.invalidateQueries({ queryKey: ['patient-documents', patientId] }); } });
+  const remove = useMutation({ mutationFn: deletePrivateDocument, onSuccess: async () => { setConfirming(null); await queryClient.invalidateQueries({ queryKey: ['patient-documents', patientId] }); } });
+  const canManage = Boolean(user?.roles.some((role) => ['CLINIC_NURSE', 'CLINIC_STAFF', 'DOCTOR'].includes(role)));
 
   return (
-    <SectionCard title="Documentation" description="Uploaded documents and attachments" icon={<FileText className="h-4 w-4" />}>
+    <SectionCard title="Documentation" description="Private patient documents. Access is authorized and audited." icon={<FileText className="h-4 w-4" />}>
+      {canManage && <Box component="form" onSubmit={(event) => { event.preventDefault(); if (file && !upload.isPending) upload.mutate(); }} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+        <input id="patient-document-upload" hidden type="file" accept="application/pdf,image/png,image/jpeg" onChange={(event) => { setFile(event.target.files?.[0] || null); upload.reset(); }} />
+        <Button type="button" size="small" variant="outlined" startIcon={<Upload className="h-3.5 w-3.5" />} onClick={() => document.getElementById('patient-document-upload')?.click()}>{file?.name || 'Choose PDF or image'}</Button>
+        <FormField size="small" type="date" label="Expires (optional)" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <Button type="submit" size="small" disabled={!file || upload.isPending} loading={upload.isPending}>Upload privately</Button>
+        <Typography variant="caption" color="text.secondary">PDF, PNG, or JPEG · maximum 5 MB</Typography>
+      </Box>}
+      {upload.isError && <Alert severity="error">{upload.error instanceof Error ? upload.error.message : 'Upload failed. Check the file type, size, and your access.'}</Alert>}
       {isLoading ? (
         <LoadingState label="Loading documents..." />
+      ) : isError ? (
+        <Alert severity="error">Unable to load documents for this patient.</Alert>
       ) : documents?.length ? (
         <TableContainer>
           <Table size="small">
@@ -1090,48 +1227,159 @@ function DocumentsSection({ patientId }: { patientId: string }) {
                 <TableCell>Type</TableCell>
                 <TableCell>Size</TableCell>
                 <TableCell>Uploaded</TableCell>
+                <TableCell>Expires</TableCell>
+                <TableCell>Uploader</TableCell>
                 <TableCell>Privacy</TableCell>
                 <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {documents!.map((doc) => (
+              {documents.map((doc) => (
                 <TableRow key={doc.id} hover>
                   <TableCell>{doc.filename}</TableCell>
                   <TableCell>{doc.mimeType}</TableCell>
                   <TableCell>{(doc.sizeBytes / 1024).toFixed(1)} KB</TableCell>
                   <TableCell>{new Date(doc.createdAt).toLocaleDateString()}</TableCell>
+                  <TableCell>{doc.expiresAt ? new Date(doc.expiresAt).toLocaleDateString() : '—'}</TableCell>
+                  <TableCell>{doc.createdBy?.displayName || 'Clinic record'}<Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">{doc.createdBy?.email || ''}</Typography></TableCell>
                   <TableCell>
                     <Badge variant={doc.isPrivate ? 'warning' : 'success'}>
                       {doc.isPrivate ? 'Private' : 'Shared'}
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <Button size="small" variant="text" startIcon={<Eye className="h-3.5 w-3.5" />}>View</Button>
+                    {['application/pdf', 'image/png', 'image/jpeg'].includes(doc.mimeType) && <Button size="small" variant="text" startIcon={<Eye className="h-3.5 w-3.5" />} onClick={() => previewPrivateDocument(doc.id, doc.filename)}>Preview</Button>}
+                    <Button
+                      size="small"
+                      variant="text"
+                      startIcon={<Download className="h-3.5 w-3.5" />}
+                      loading={download.isPending}
+                      onClick={() => {
+                        download.reset();
+                        download.mutate({ id: doc.id, filename: doc.filename });
+                      }}
+                    >
+                      Download
+                    </Button>
+                    {canManage && <Button size="small" color="error" variant="text" startIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirming(doc.id)}>Delete</Button>}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </TableContainer>
-      ) : (
+      ) : !isLoading && !isError && (
         <Alert severity="info">No documents uploaded for this patient.</Alert>
+      )}
+      {download.isError && <Alert severity="error">The document could not be downloaded. Please try again or contact the clinic.</Alert>}
+      {remove.isError && <Alert severity="error">The document could not be deleted. It may be retained because it is linked to clinical evidence or a certificate.</Alert>}
+      <Modal open={Boolean(confirming)} onClose={() => setConfirming(null)} title="Delete private document" description="This cannot be undone. Linked clinical documents are retained and cannot be deleted."><Box sx={{ p: 3, display: 'flex', justifyContent: 'flex-end', gap: 1 }}><Button variant="outlined" onClick={() => setConfirming(null)}>Cancel</Button><Button color="error" loading={remove.isPending} onClick={() => confirming && remove.mutate(confirming)}>Delete document</Button></Box></Modal>
+    </SectionCard>
+  );
+}
+
+function ClinicalHistoryTimeline({ patient, patientId }: { patient: Patient; patientId: string }) {
+  const { data: documents, isLoading, isError } = useQuery({
+    queryKey: ['patient-documents', patientId],
+    queryFn: () => getPatientDocuments(patientId),
+    enabled: Boolean(patientId),
+  });
+  const timeline = [
+    ...(patient.medicalHistories || []).map((history) => ({
+      id: `history-${history.id}`,
+      date: history.recordedAt,
+      category: 'Medical history',
+      title: history.summary,
+      detail: history.notes || '',
+    })),
+    ...(patient.visits || []).flatMap((visit) => [
+      {
+        id: `visit-${visit.id}`,
+        date: visit.visitDate,
+        category: 'Clinic visit',
+        title: visit.chiefComplaint || 'Clinic visit',
+        detail: `${visit.status.replace(/_/g, ' ')}${visit.clinician?.displayName ? ` · ${visit.clinician.displayName}` : ''}`,
+      },
+      ...(visit.consultations || []).map((consultation) => ({
+        id: `consultation-${consultation.id}`,
+        date: consultation.createdAt,
+        category: 'Consultation',
+        title: consultation.assessment || consultation.medicalDiagnosis || consultation.nursingDiagnosis || visit.chiefComplaint || 'Consultation',
+        detail: consultation.plan || consultation.medicalIntervention || consultation.nursingIntervention || '',
+      })),
+    ]),
+    ...(patient.vaccinations || []).map((vaccination) => ({
+      id: `vaccination-${vaccination.id}`,
+      date: vaccination.receivedAt,
+      category: 'Vaccination',
+      title: `${vaccination.vaccineName} · ${vaccination.dose}`,
+      detail: vaccination.sourceProvider || '',
+    })),
+    ...(patient.screenings || []).map((screening) => ({
+      id: `screening-${screening.id}`,
+      date: screening.screenedAt,
+      category: 'Screening',
+      title: `${screening.screeningType} · ${screening.result}`,
+      detail: screening.findings || screening.recommendations || '',
+    })),
+    ...(patient.certificates || []).map((certificate) => ({
+      id: `certificate-${certificate.id}`,
+      date: certificate.issuedAt,
+      category: 'Certificate',
+      title: `${certificate.type.replace(/_/g, ' ')} · ${certificate.purpose}`,
+      detail: certificate.certificateNumber || '',
+    })),
+    ...(documents || []).map((document) => ({
+      id: `document-${document.id}`,
+      date: document.createdAt,
+      category: 'Uploaded document',
+      title: document.filename,
+      detail: document.mimeType,
+    })),
+  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  return (
+    <SectionCard title="Clinical History Timeline" description="Read-only chronology of documented care and records." icon={<Clock className="h-4 w-4" />}>
+      {isLoading ? <LoadingState label="Loading clinical history..." /> : (
+        <>
+          {isError && <Alert severity="error">Uploaded documents could not be loaded into the clinical timeline.</Alert>}
+          {timeline.length ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, maxHeight: 600, overflow: 'auto' }}>
+              {timeline.map((entry) => (
+                <Paper key={entry.id} variant="outlined" sx={{ p: 1.5, display: 'flex', gap: 2 }}>
+                  <Box sx={{ minWidth: 92 }}>
+                    <Typography variant="caption" color="text.secondary">{new Date(entry.date).toLocaleDateString()}</Typography>
+                    <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">{new Date(entry.date).toLocaleTimeString()}</Typography>
+                  </Box>
+                  <Divider orientation="vertical" flexItem />
+                  <Box sx={{ minWidth: 0 }}>
+                    <Chip size="small" variant="outlined" label={entry.category} sx={{ mb: 0.5 }} />
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{entry.title}</Typography>
+                    {entry.detail && <Typography variant="caption" color="text.secondary">{entry.detail}</Typography>}
+                  </Box>
+                </Paper>
+              ))}
+            </Box>
+          ) : !isError && <Alert severity="info">No clinical history entries recorded.</Alert>}
+        </>
       )}
     </SectionCard>
   );
 }
 
 function AuditTrailSection({ patientId }: { patientId: string }) {
-  const { data: auditLogs, isLoading } = useQuery({
+  const { data: auditLogs, isLoading, isError } = useQuery({
     queryKey: ['patient-audit', patientId],
     queryFn: () => getAuditLogs(undefined, 'Patient', patientId),
     enabled: !!patientId,
   });
 
   return (
-    <SectionCard title="Audit Trail" description="Chronological history of record changes">
+    <SectionCard title="Audit History" description="Administrator-only timeline of patient-record changes">
       {isLoading ? (
         <LoadingState label="Loading audit trail..." />
+      ) : isError ? (
+        <Alert severity="error">Unable to load the patient audit history.</Alert>
       ) : auditLogs?.length ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, maxHeight: 500, overflow: 'auto' }}>
           {auditLogs!.slice(0, 50).map((log) => (
@@ -1169,13 +1417,14 @@ function AuditTrailSection({ patientId }: { patientId: string }) {
 
 export function PatientProfilePage() {
   const { id = '' } = useParams();
+  const { user } = useAuth();
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingHealthRecord, setEditingHealthRecord] = useState(false);
   const [profileForm, setProfileForm] = useState({
     firstName: '', middleName: '', lastName: '', email: '', phone: '', landline: '', address: '', sex: '',
     institutionalId: '', programDepartment: '', yearLevel: '',
   });
-  const userRole = useMemo(() => getCurrentUserRole(), []);
+  const userRole = useMemo(() => getCurrentUserRole(user?.roles), [user?.roles]);
   const queryClient = useQueryClient();
 
   const patient = useQuery({
@@ -1253,35 +1502,31 @@ export function PatientProfilePage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outlined" onClick={openProfileEditor} disabled={archived}>
+          {(userRole === 'NURSE' || userRole === 'CLINIC_STAFF') && (
+            <Button variant="outlined" onClick={openProfileEditor} disabled={archived}>
             <Pencil className="h-4 w-4" />
             Edit patient information
-          </Button>
-          <Button onClick={() => setEditingHealthRecord(true)} disabled={archived}>
+            </Button>
+          )}
+          {(userRole === 'NURSE' || userRole === 'DOCTOR') && (
+            <Button onClick={() => setEditingHealthRecord(true)} disabled={archived}>
             <ClipboardPlus className="h-4 w-4" />
             Add examination results
-          </Button>
-          <Button variant="outlined" disabled={archived}>
-            <CalendarPlus className="h-4 w-4" />
-            New visit
-          </Button>
-          <Button variant="outlined" disabled={archived}>
-            <FilePlus2 className="h-4 w-4" />
-            Certificate
-          </Button>
+            </Button>
+          )}
         </div>
-        <PermissionLegend userRole={userRole} />
       </header>
 
       {archived && <Alert severity="warning">This patient is archived and cannot be selected for active care. Restore the record from Patient Management to resume care.</Alert>}
 
       <div className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
         <div className="space-y-5">
-          <DemographicsSection patient={record} userRole={userRole} />
-          <ClinicalDataSection patient={record} userRole={userRole} />
+          <DemographicsSection patient={record} />
+          <ClinicalDataSection patient={record} />
           <EncounterHistorySection patient={record} />
         </div>
         <div className="space-y-5">
+          <ClinicalHistoryTimeline patient={record} patientId={id} />
           <DocumentsSection patientId={id} />
           {userRole === 'ADMIN' && <AuditTrailSection patientId={id} />}
         </div>

@@ -132,6 +132,10 @@ export const ROUTE_PERMISSIONS: Record<string, RouteRule> = {
   // The API lets a doctor read and progress visits but not open a new one.
   '/appointments': { permissions: ['appointments.read'] },
   '/clinic/visits': { permissions: ['visits.read'] },
+  // Visits are opened from appointment check-in. Reserve this legacy URL so
+  // it is not mistaken for a visit ID by the parameterized route below.
+  '/clinic/visits/new': { roles: [] },
+  '/clinic/visits/:id': { permissions: ['visits.read'], roles: ['CLINIC_NURSE', 'DOCTOR', 'CLINIC_STAFF'] },
   '/requirements/configuration': { permissions: ['requirements.manage'], roles: ['CLINIC_NURSE'] },
   '/requirements': { permissions: ['requirements.read'] },
   '/requirements/submissions': { permissions: ['evidence.review'] },

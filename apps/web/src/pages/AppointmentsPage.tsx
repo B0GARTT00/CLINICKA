@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check, Plus, X } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import MenuItem from '@mui/material/MenuItem';
 import { useAuth } from '../hooks/useAuth';
@@ -24,11 +24,11 @@ import {
   getDoctorAvailability,
   updateAppointmentStatus,
 } from '../services/api';
-import type { ClinicVisit } from '../services/api';
 
 export function AppointmentsPage() {
   const queryClient = useQueryClient();
   const auth = useAuth();
+  const navigate = useNavigate();
   const canManage = permissionsForRoles(auth.user?.roles || []).has('appointments.manage');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -40,7 +40,7 @@ export function AppointmentsPage() {
     purpose: '',
     durationMins: '30',
   });
-  const [checkInHandoff, setCheckInHandoff] = useState<ClinicVisit | null>(null);
+  const [checkInRedirectError, setCheckInRedirectError] = useState<string | null>(null);
   const appointments = useQuery({ queryKey: ['appointments'], queryFn: () => getAppointments(), refetchInterval: 30_000 });
   const doctors = useQuery({ queryKey: ['appointment-doctors'], queryFn: getAppointmentDoctors });
   const duration = Number(form.durationMins);
@@ -77,8 +77,13 @@ export function AppointmentsPage() {
   });
   const checkIn = useMutation({
     mutationFn: (id: string) => checkInAppointment(id),
-    onSuccess: (visit) => {
-      setCheckInHandoff(visit);
+    onSuccess: (result) => {
+      if (!result.visit?.id) {
+        setCheckInRedirectError('The appointment was checked in, but the visit record could not be opened. Refresh the page and try again.');
+        return;
+      }
+      setCheckInRedirectError(null);
+      navigate(`/clinic/visits/${result.visit.id}`);
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
       void queryClient.invalidateQueries({ queryKey: ['appointments-week'] });
       void queryClient.invalidateQueries({ queryKey: ['active-visits'] });
@@ -95,10 +100,6 @@ export function AppointmentsPage() {
   if (appointments.isLoading) return <LoadingState label="Loading appointments..." />;
   if (appointments.isError) return <ErrorState message="Unable to load appointments." onRetry={() => void appointments.refetch()} retrying={appointments.isFetching} />;
 
-  const handoffName = checkInHandoff
-    ? `${checkInHandoff.patient.firstName} ${checkInHandoff.patient.lastName}`
-    : null;
-
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <MutationFeedback open={create.isSuccess} message="Appointment scheduled successfully." onClose={() => create.reset()} />
@@ -114,24 +115,6 @@ export function AppointmentsPage() {
           </Badge>
         }
       />
-
-      {checkInHandoff && handoffName && (
-        <div className="flex flex-col gap-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between" role="status">
-          <div>
-            <p className="text-[13px] font-semibold text-teal-950">
-              {handoffName} is ready for clinic processing
-            </p>
-            <p className="mt-1 text-[12px] text-teal-800">
-              The appointment is marked checked in and is ready for clinic processing.
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="secondary" onClick={() => setCheckInHandoff(null)}>
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      )}
 
       <DoctorSchedulesPanel doctors={doctors.data || []} canManage={canManage} />
       {canManage && <Card
@@ -214,6 +197,7 @@ export function AppointmentsPage() {
             {getErrorMessage(checkIn.error)}
           </Alert>
         )}
+      {checkInRedirectError && <Alert severity="warning" sx={{ mx: 2.5, mt: 2 }}>{checkInRedirectError}</Alert>}
         {appointments.data?.length ? (
           <div className="divide-y divide-medical-100">
             {appointments.data.map((appointment) => (

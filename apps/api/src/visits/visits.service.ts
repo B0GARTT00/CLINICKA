@@ -121,8 +121,8 @@ export class VisitsService {
    * Returns the updated visit augmented with transition metadata so callers
    * (controllers, the web UI) can surface the previous/new status.
    */
-  async updateStatus(id: string, status: VisitStatus, actorId: string) {
-    const result = await this.stateMachine.transition(id, status, actorId);
+  async updateStatus(id: string, status: VisitStatus, actorId: string, cancellationReason?: string) {
+    const result = await this.stateMachine.transition(id, status, actorId, { cancellationReason });
     return this.toVisitResponse(result);
   }
 

@@ -31,6 +31,8 @@ import { DentalRecordsPage } from '../pages/DentalRecordsPage';
 import { MyProfilePage } from '../pages/MyProfilePage';
 import { UserSettingsPage } from '../pages/UserSettingsPage';
 import { ClinicianTicketsPage } from '../pages/ClinicianTicketsPage';
+import { ClinicVisitPage } from '../pages/ClinicVisitPage';
+import { ClinicVisitsPage } from '../pages/ClinicVisitsPage';
 import { RedeemClinicianTicketPage } from '../pages/RedeemClinicianTicketPage';
 import { CompleteClinicianInvitationPage } from '../pages/CompleteClinicianInvitationPage';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -88,6 +90,8 @@ export const router = createBrowserRouter([
               { path: '/settings', element: <UserSettingsPage /> },
               { path: '/clinic/clinician-tickets', element: <ClinicianTicketsPage /> },
               { path: '/appointments', element: <AppointmentsPage /> },
+              { path: '/clinic/visits', element: <ClinicVisitsPage /> },
+              { path: '/clinic/visits/:id', element: <ClinicVisitPage /> },
               { path: '/requirements/configuration', element: <RequirementsPage /> },
               { path: '/requirements', element: <Navigate to="/clearances" replace /> },
               { path: '/requirements/submissions', element: <Navigate to="/clearances" replace /> },

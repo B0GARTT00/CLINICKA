@@ -41,7 +41,7 @@ export class AuthController {
   @Public()
   @Post('signup')
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Register an account', description: 'Creates an account and returns a single-use activation link. Public route.' })
+  @ApiOperation({ summary: 'Register a student account', description: 'Creates a student account and returns a single-use activation link. Clinic personnel and employees are provisioned through clinic administration.' })
   @ApiResponse({ status: 201, description: 'Account created; activation link returned.' })
   @ApiResponse({ status: 400, description: 'Validation error or email already registered.' })
   signup(@Body() dto: SignupDto) {

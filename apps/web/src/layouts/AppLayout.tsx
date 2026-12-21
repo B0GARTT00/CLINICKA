@@ -60,6 +60,7 @@ const navItems = [
   { group: 'Workspace', to: '/my-profile', label: 'My profile', icon: UserRound },
   { group: 'Clinic', to: '/patients', label: 'Patients', icon: Users },
   { group: 'Clinic', to: '/appointments', label: 'Appointments', icon: CalendarDays },
+  { group: 'Clinic', to: '/clinic/visits', label: 'Clinic Visits', icon: Stethoscope },
   { group: 'Clinic', to: '/clinic/clinician-tickets', label: 'Clinician access', icon: Ticket },
   { group: 'Health records', to: '/clearances', label: 'Clearances', icon: ShieldCheck },
   { group: 'Health records', to: '/vaccinations', label: 'External Vaccination History', icon: Syringe },

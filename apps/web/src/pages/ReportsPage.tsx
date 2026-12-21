@@ -55,6 +55,57 @@ function metrics(report: OperationalReport) {
   ];
 }
 
+function activityMetrics(report: OperationalReport) {
+  return [
+    ...(report.clinical ? [
+      { label: 'Visits', value: report.clinical.visits, color: 'bg-emerald-600' },
+      { label: 'Completed', value: report.clinical.completedVisits, color: 'bg-teal-500' },
+      { label: 'Appointments', value: report.clinical.appointments, color: 'bg-cyan-600' },
+    ] : []),
+    ...(report.compliance ? [
+      { label: 'Evidence submitted', value: report.compliance.evidenceSubmitted, color: 'bg-indigo-500' },
+      { label: 'Evidence verified', value: report.compliance.evidenceVerified, color: 'bg-violet-500' },
+      { label: 'Clearances issued', value: report.compliance.clearancesIssued, color: 'bg-amber-500' },
+    ] : []),
+    ...(report.inventory ? [{ label: 'Inventory transactions', value: report.inventory.transactions, color: 'bg-slate-500' }] : []),
+  ];
+}
+
+function ActivityChart({ report }: { report: OperationalReport }) {
+  const data = activityMetrics(report);
+  const maximum = Math.max(...data.map((item) => item.value), 1);
+  const hasActivity = data.some((item) => item.value > 0);
+
+  return (
+    <section className={`${panel} p-5 sm:p-6`} aria-labelledby="activity-chart-title">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h3 id="activity-chart-title" className="text-base font-bold text-slate-950">Activity in the selected period</h3>
+          <p className="text-sm text-slate-500">Counts update when you apply the report filters.</p>
+        </div>
+        <span className="text-sm font-semibold text-slate-500">Highest count: {maximum}</span>
+      </div>
+      {hasActivity ? (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" role="img" aria-label={data.map((item) => `${item.label}: ${item.value}`).join(', ')}>
+          {data.map((item) => (
+            <div key={item.label} className="min-w-0">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-sm font-semibold text-slate-700">{item.label}</span>
+                <span className="text-lg font-bold tabular-nums text-slate-950">{item.value}</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                <div className={`h-full rounded-full ${item.color}`} style={{ width: `${Math.max((item.value / maximum) * 100, item.value ? 4 : 0)}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-5 rounded-xl bg-slate-50 px-4 py-5 text-sm text-slate-600">No time-based activity matched these filters yet.</div>
+      )}
+    </section>
+  );
+}
+
 export function OperationalReportsPage({ onOpenReport, initialPeriod }: {
   onOpenReport?: (kind: 'utilization' | 'medicine-summary' | 'logbook', filters: ReportFilters) => void;
   initialPeriod?: ClinicReportFilters;
@@ -117,15 +168,18 @@ export function OperationalReportsPage({ onOpenReport, initialPeriod }: {
       {report.isError && <div className={panel}><ErrorState message="Unable to load the filtered report." onRetry={() => void report.refetch()} /></div>}
       {empty && <div className={panel}><EmptyState title="No report activity" description="No aggregate activity matched the selected date and domain filters." /></div>}
       {report.data && !empty && (
-        <section aria-label="Aggregate report metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {cards.map((card) => (
-            <article key={card.label} className={`${panel} p-5`}>
-              <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><card.icon className="h-5 w-5" /></span>
-              <p className="mt-5 text-3xl font-bold text-slate-950">{card.value}</p>
-              <p className="mt-2 text-sm font-semibold text-slate-600">{card.label}</p>
-            </article>
-          ))}
-        </section>
+        <>
+          <ActivityChart report={report.data} />
+          <section aria-label="Aggregate report metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {cards.map((card) => (
+              <article key={card.label} className={`${panel} p-5`}>
+                <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><card.icon className="h-5 w-5" /></span>
+                <p className="mt-5 text-3xl font-bold text-slate-950">{card.value}</p>
+                <p className="mt-2 text-sm font-semibold text-slate-600">{card.label}</p>
+              </article>
+            ))}
+          </section>
+        </>
       )}
 
       {onOpenReport && <section aria-label="Detailed reports" className="space-y-3">

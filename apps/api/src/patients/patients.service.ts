@@ -214,6 +214,8 @@ export class PatientsService {
               { firstName: { contains: search } },
               { lastName: { contains: search } },
               { email: { contains: search } },
+              { studentProfile: { studentId: { contains: search } } },
+              { employeeProfile: { employeeId: { contains: search } } },
             ],
           }
         : {}),
@@ -244,14 +246,31 @@ export class PatientsService {
         allergies: true,
         conditions: true,
         medicalHistories: { orderBy: { recordedAt: 'desc' } },
-        visits: { orderBy: { visitDate: 'desc' }, take: 5 },
-        vaccinations: { orderBy: { receivedAt: 'desc' }, take: 10 },
-        screenings: { orderBy: { screenedAt: 'desc' }, take: 10 },
-        dentalRecords: { orderBy: { examinedAt: 'desc' }, take: 10 },
-        certificates: { orderBy: { issuedAt: 'desc' }, take: 10 },
+        visits: {
+          orderBy: { visitDate: 'desc' },
+          include: {
+            clinician: { select: { id: true, displayName: true } },
+            vitalSigns: { orderBy: { recordedAt: 'desc' } },
+            consultations: {
+              orderBy: { createdAt: 'desc' },
+              include: {
+                clinician: { select: { id: true, displayName: true } },
+                diagnoses: { orderBy: { createdAt: 'desc' } },
+                treatments: { orderBy: { createdAt: 'desc' } },
+                prescriptions: {
+                  orderBy: { createdAt: 'desc' },
+                  include: { items: true },
+                },
+              },
+            },
+          },
+        },
+        vaccinations: { orderBy: { receivedAt: 'desc' } },
+        screenings: { orderBy: { screenedAt: 'desc' } },
+        dentalRecords: { orderBy: { examinedAt: 'desc' } },
+        certificates: { orderBy: { issuedAt: 'desc' }, include: { issuedBy: { select: { displayName: true } } } },
         clearances: {
           orderBy: { createdAt: 'desc' },
-          take: 10,
           include: { academicYear: true, semester: true },
         },
       },
@@ -358,6 +377,8 @@ export class PatientsService {
         isPrivate: true,
         createdById: true,
         createdAt: true,
+        expiresAt: true,
+        createdBy: { select: { displayName: true, email: true } },
       },
     });
   }

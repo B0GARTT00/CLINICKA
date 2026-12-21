@@ -43,12 +43,22 @@ describe('frontend route authorization policy', () => {
     expect(canAccessPath('/announcements', ['CLINIC_STAFF'])).toBe(true);
   });
 
-  it('does not offer a doctor the new-visit screen the API would refuse', () => {
-    // A doctor holds visits.manage for consultations and status changes, but
-    // POST /api/v1/clinic-visits excludes doctors.
-    expect(canAccessPath('/clinic/visits/new', ['DOCTOR'])).toBe(false);
-    expect(canAccessPath('/clinic/visits/new', ['CLINIC_NURSE'])).toBe(true);
-    expect(canAccessPath('/clinic/visits/new', ['CLINIC_STAFF'])).toBe(true);
+  it('does not expose a standalone new-visit route', () => {
+    // There is deliberately no /clinic/visits/new route. Visits are opened by
+    // checking in an approved appointment, so this direct URL must fail closed
+    // for every role even though nurses and clinic staff may create visits via
+    // the API workflow.
+    for (const role of ['DOCTOR', 'CLINIC_NURSE', 'CLINIC_STAFF', 'STUDENT'] as const) {
+      expect(canAccessPath('/clinic/visits/new', [role])).toBe(false);
+    }
+  });
+
+  it('allows only clinical roles into an opened clinic visit workspace', () => {
+    expect(canAccessPath('/clinic/visits/visit-1', ['CLINIC_NURSE'])).toBe(true);
+    expect(canAccessPath('/clinic/visits/visit-1', ['DOCTOR'])).toBe(true);
+    expect(canAccessPath('/clinic/visits/visit-1', ['CLINIC_STAFF'])).toBe(true);
+    expect(canAccessPath('/clinic/visits/visit-1', ['STUDENT'])).toBe(false);
+    expect(canAccessPath('/clinic/visits/visit-1', ['ADMINISTRATOR'])).toBe(false);
   });
 
   it('denies routes missing from the explicit policy', () => {

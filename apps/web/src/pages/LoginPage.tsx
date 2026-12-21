@@ -1,6 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  BadgeCheck,
   Building2,
   ChevronDown,
   Eye,
@@ -123,7 +122,6 @@ const loginSchema = z.object({
   email: z.string().min(1, 'Please enter your email address.').email('Please enter a valid email address.'),
   password: z.string().min(1, 'Please enter your password.'),
   displayName: z.string().optional(),
-  patientType: z.enum(['STUDENT', 'FACULTY', 'STAFF']).optional(),
   studentId: z.string().optional(),
   employeeId: z.string().optional(),
   departmentId: z.string().optional(),
@@ -244,10 +242,8 @@ export function LoginPage() {
     defaultValues: {
       email: import.meta.env.DEV ? 'admin.demo@brokenshire.edu.ph' : '',
       password: '',
-      patientType: 'STUDENT',
     },
   });
-  const patientType = watch('patientType') ?? 'STUDENT';
   const emailValue = watch('email');
   const departmentId = watch('departmentId') ?? '';
   const programId = watch('programId') ?? '';
@@ -306,7 +302,6 @@ export function LoginPage() {
 
     try {
       if (isSignup) {
-        const patientType = values.patientType ?? 'STUDENT';
         if (!values.displayName || values.displayName.trim().length < 2) {
           setError('displayName', { message: 'Enter your full name.' });
           return;
@@ -319,12 +314,8 @@ export function LoginPage() {
           setError('departmentId', { message: 'Select your department.' });
           return;
         }
-        if (patientType === 'STUDENT' && (!values.studentId || !values.yearLevel || (programs.length > 0 && !values.programId))) {
+        if (!values.studentId || !values.yearLevel || (programs.length > 0 && !values.programId)) {
           setError('root', { message: programs.length > 0 ? 'Student ID, department, program, and year level are required.' : 'Student ID, department, and year level are required.' });
-          return;
-        }
-        if (patientType !== 'STUDENT' && !values.employeeId) {
-          setError('employeeId', { message: 'Enter your Employee ID.' });
           return;
         }
         const nextVerificationSessionId = crypto.randomUUID();
@@ -332,10 +323,9 @@ export function LoginPage() {
           values.email,
           values.displayName,
           values.password,
-          patientType,
+          'STUDENT',
           {
             studentId: values.studentId || undefined,
-            employeeId: values.employeeId || undefined,
             departmentId: values.departmentId,
             programId: values.programId || undefined,
             yearLevel: values.yearLevel ? Number(values.yearLevel) : undefined,
@@ -388,7 +378,7 @@ export function LoginPage() {
       </Typography>
       <Typography sx={{ mt: 1, color: 'rgba(236,254,255,0.8)', fontSize: 16 }}>
         {isSignup
-          ? 'Use your Brokenshire institutional email.'
+          ? 'Student self-registration using your Brokenshire institutional email.'
           : 'Sign in to access your CLINICKA workspace.'}
       </Typography>
       {errors.root?.message && (
@@ -423,36 +413,17 @@ export function LoginPage() {
             />
           </Box>
           <Box sx={{ minWidth: 0 }}>
-            <Typography component="label" htmlFor="patient-type" sx={loginLabelSx}>
-              Campus affiliation
-            </Typography>
-            <TextField
-              id="patient-type"
-              select
-              fullWidth
-              defaultValue="STUDENT"
-              {...register('patientType')}
-              sx={loginFieldSx}
-              slotProps={{ input: { startAdornment: <InputAdornment position="start"><BadgeCheck size={18} /></InputAdornment> }, select: { ...loginSelectSlotProps.select, inputProps: { 'aria-label': 'Campus affiliation' } } }}
-            >
-              <MenuItem value="STUDENT">Student</MenuItem>
-              <MenuItem value="FACULTY">Faculty</MenuItem>
-              <MenuItem value="STAFF">Staff</MenuItem>
-            </TextField>
-          </Box>
-          <Box sx={{ minWidth: 0 }}>
             <Typography component="label" htmlFor="department" sx={loginLabelSx}>Department</Typography>
             <TextField id="department" select fullWidth defaultValue="" error={Boolean(errors.departmentId)} helperText={errors.departmentId?.message} {...register('departmentId')} sx={loginFieldSx} slotProps={{ input: { startAdornment: <InputAdornment position="start"><Building2 size={18} /></InputAdornment> }, select: { ...loginSelectSlotProps.select, inputProps: { 'aria-label': 'Department' } } }}>
               <MenuItem value=""><em>Select department</em></MenuItem>
               {catalog.data?.map((department) => <MenuItem key={department.id} value={department.id}>{department.name}</MenuItem>)}
             </TextField>
           </Box>
-          {patientType === 'STUDENT' && <>
+          <>
             <Box><Typography component="label" htmlFor="student-id" sx={loginLabelSx}>Student ID</Typography><TextField id="student-id" fullWidth placeholder="e.g. 2026-0001" {...register('studentId')} sx={loginFieldSx} slotProps={{ input: { startAdornment: <InputAdornment position="start"><Hash size={18} /></InputAdornment> } }} /></Box>
             {programs.length > 0 && <Box sx={{ minWidth: 0 }}><Typography component="label" htmlFor="program" sx={loginLabelSx}>Program</Typography><TextField id="program" select fullWidth value={validProgramId} {...register('programId')} sx={loginFieldSx} slotProps={{ input: { startAdornment: <InputAdornment position="start"><GraduationCap size={18} /></InputAdornment> }, select: { ...loginSelectSlotProps.select, inputProps: { 'aria-label': 'Program' } } }}><MenuItem value=""><em>Select program</em></MenuItem>{programs.map((program) => <MenuItem key={program.id} value={program.id}>{program.name}</MenuItem>)}</TextField></Box>}
             <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 2 }}><Box><Typography component="label" htmlFor="year-level" sx={loginLabelSx}>Year level</Typography><TextField id="year-level" select fullWidth defaultValue="" {...register('yearLevel')} sx={loginFieldSx} slotProps={{ select: { ...loginSelectSlotProps.select, inputProps: { 'aria-label': 'Year level' } } }}><MenuItem value=""><em>Select year</em></MenuItem>{[1,2,3,4,5,6].map((year) => <MenuItem key={year} value={String(year)}>Year {year}</MenuItem>)}</TextField></Box><Box><Typography component="label" htmlFor="section" sx={loginLabelSx}>Section</Typography><TextField id="section" fullWidth placeholder="Optional" {...register('section')} sx={loginFieldSx} /></Box></Box>
-          </>}
-          {patientType !== 'STUDENT' && <Box><Typography component="label" htmlFor="employee-id" sx={loginLabelSx}>Employee ID</Typography><TextField id="employee-id" fullWidth placeholder="Enter your institutional employee ID" error={Boolean(errors.employeeId)} helperText={errors.employeeId?.message} {...register('employeeId')} sx={loginFieldSx} slotProps={{ input: { startAdornment: <InputAdornment position="start"><Hash size={18} /></InputAdornment> } }} /></Box>}
+          </>
         </Box>
       )}
       <Box sx={{ display: 'grid', gap: 2.25, mt: 3 }}>
@@ -618,7 +589,7 @@ export function LoginPage() {
             setError('root', { message: '' });
             reset(
               nextSignup
-                ? { email: '', displayName: '', password: '', confirmPassword: '', patientType: 'STUDENT' }
+                ? { email: '', displayName: '', password: '', confirmPassword: '' }
                 : {
                     email: import.meta.env.DEV ? 'admin.demo@brokenshire.edu.ph' : '',
                     password: '',

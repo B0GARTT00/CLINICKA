@@ -224,7 +224,10 @@ export class AuthService {
   }
 
   async signup(dto: SignupDto) {
-    const patientType = dto.patientType ?? PatientType.STUDENT;
+    if (dto.patientType && dto.patientType !== PatientType.STUDENT) {
+      throw new BadRequestException('Self-registration is limited to students. Clinic personnel and employees are provisioned by the clinic administrator.');
+    }
+    const patientType = PatientType.STUDENT;
     const roleName = roleForPatientType(patientType);
     const role = await this.prisma.role.findUnique({ where: { name: roleName } });
     if (!role) throw new ConflictException(`${roleName} role is not configured. Run the database seed first.`);
@@ -244,8 +247,6 @@ export class AuthService {
       if (dto.programId && !department.programs.some((program) => program.id === dto.programId)) {
         throw new BadRequestException('The selected program does not belong to the selected department.');
       }
-    } else if (!dto.employeeId) {
-      throw new BadRequestException('Employee ID and department are required for faculty and staff registration.');
     }
 
     try {
@@ -257,7 +258,6 @@ export class AuthService {
           registrationProfile: {
             patientType,
             studentId: dto.studentId,
-            employeeId: dto.employeeId,
             departmentId: dto.departmentId,
             programId: dto.programId,
             yearLevel: dto.yearLevel,

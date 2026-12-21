@@ -19,7 +19,8 @@
     "format": "prettier --write .",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev --schema prisma/schema.prisma",
-    "prisma:seed": "tsx prisma/seed.ts"
+    "prisma:seed": "tsx prisma/seed.ts",
+    "seed:demo-patients": "tsx scripts/seed-demo-patients.ts"
   },
   "devDependencies": {
     "@mermaid-js/mermaid-cli": "^11.17.0",

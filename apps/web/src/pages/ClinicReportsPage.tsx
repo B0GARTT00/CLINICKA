@@ -36,11 +36,13 @@ function ClinicReport({ kind, canExport, draft, setDraft, filters, setFilters }:
   const [page, setPage] = useState(1);
   const [moreFilters, setMoreFilters] = useState(false);
   const [breakdown, setBreakdown] = useState<'departments' | 'programs' | 'patientTypes' | 'weeks' | 'months'>('departments');
+  const [generation, setGeneration] = useState('');
+  const [downloads, setDownloads] = useState<string[]>([]);
   const options = useQuery({ queryKey: ['clinic-report-options'], queryFn: getClinicReportOptions });
   const utilization = useQuery({ queryKey: ['clinic-utilization', filters], queryFn: () => getClinicUtilization(filters), enabled: kind === 'utilization' });
   const medicines = useQuery({ queryKey: ['medicine-summary', filters], queryFn: () => getMedicineSummary(filters), enabled: kind === 'medicine-summary' });
   const logbook = useQuery({ queryKey: ['clinic-logbook', filters, page], queryFn: () => getClinicLogbook({ ...filters, page, limit: 25 }), enabled: kind === 'logbook' });
-  const download = useMutation({ mutationFn: () => exportClinicReport(kind, filters) });
+  const download = useMutation({ mutationFn: () => exportClinicReport(kind, filters), onSuccess: () => setDownloads(current => [`${kind} · ${filters.from}–${filters.to}`, ...current].slice(0, 5)) });
   const active = kind === 'utilization' ? utilization : kind === 'medicine-summary' ? medicines : logbook;
   const departments = options.data?.departments || [];
   const programs = departments.filter(item => !draft.departmentId || item.id === draft.departmentId).flatMap(item => item.programs);
@@ -61,11 +63,12 @@ function ClinicReport({ kind, canExport, draft, setDraft, filters, setFilters }:
   return <Box sx={{ display: 'grid', gap: 2.5 }}>
     <Box><Typography variant="h6">{titles[kind][0]}</Typography><Typography variant="body2" color="text.secondary">{titles[kind][1]}</Typography></Box>
     <Paper variant="outlined" component="form" onSubmit={event => { event.preventDefault(); if (!invalid) { setFilters({ ...draft }); setPage(1); } }} sx={{ p: 2.5, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(4,1fr)' } }}>
+      <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 1, flexWrap: 'wrap' }}><Typography variant="caption" sx={{ alignSelf: 'center', mr: .5 }}>Date preset</Typography>{[['This month', defaults()], ['Last 30 days', (() => { const to = defaults().to; const date = new Date(`${to}T00:00:00`); date.setDate(date.getDate() - 29); return { ...draft, from: date.toISOString().slice(0, 10), to }; })()]].map(([label, value]) => <Button key={label as string} size="small" type="button" variant="outlined" onClick={() => setDraft(value as ClinicReportFilters)}>{label as string}</Button>)}</Box>
       <TextField label="From" type="date" value={draft.from} required onChange={event => setDraft({ ...draft, from: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
       <TextField label="To" type="date" value={draft.to} required error={invalid} helperText="Maximum 366 days" onChange={event => setDraft({ ...draft, to: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
       <TextField select label="Department" value={draft.departmentId || ''} onChange={event => setDraft({ ...draft, departmentId: event.target.value || undefined, programId: undefined })}><MenuItem value="">All departments</MenuItem>{departments.map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}</TextField>
       {kind === 'medicine-summary' && <TextField select label="Group by" value={draft.grouping} onChange={event => setDraft({ ...draft, grouping: event.target.value as 'WEEK' | 'MONTH' })}><MenuItem value="WEEK">Week</MenuItem><MenuItem value="MONTH">Month</MenuItem></TextField>}
-      <Button type="submit" variant="contained" disabled={invalid}>Update report</Button>
+      <Button type="submit" variant="contained" disabled={invalid} onClick={() => setGeneration('Generating report…')}>Update report</Button>
       <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button type="button" aria-expanded={moreFilters} aria-controls="report-extra-filters" onClick={() => setMoreFilters(!moreFilters)}>{moreFilters ? 'Hide extra filters' : 'More filters'}</Button>
         <Button type="button" onClick={() => { const initial = defaults(); setDraft(initial); setFilters(initial); setPage(1); }}>Reset filters</Button>
@@ -77,8 +80,12 @@ function ClinicReport({ kind, canExport, draft, setDraft, filters, setFilters }:
       <TextField select label="Program / course" value={draft.programId || ''} onChange={event => setDraft({ ...draft, programId: event.target.value || undefined })}><MenuItem value="">All programs</MenuItem>{programs.map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}</TextField>
       <TextField select label="Academic year" value={draft.academicYearId || ''} onChange={event => setDraft({ ...draft, academicYearId: event.target.value || undefined, semesterId: undefined })}><MenuItem value="">All academic years</MenuItem>{years.map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}</TextField>
       <TextField select label="Semester" value={draft.semesterId || ''} onChange={event => setDraft({ ...draft, semesterId: event.target.value || undefined })}><MenuItem value="">All semesters</MenuItem>{semesters.map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}</TextField>
+      <TextField select label="Doctor" disabled helperText="Available for appointment reports"><MenuItem value="">All doctors</MenuItem></TextField>
+      <TextField select label="Appointment status" disabled helperText="Available for appointment reports"><MenuItem value="">All statuses</MenuItem></TextField>
+      <TextField select label="Visit status" disabled={kind === 'medicine-summary'} helperText={kind === 'medicine-summary' ? 'Not used for medicine usage' : 'Applied when status reporting is available'}><MenuItem value="">All visit statuses</MenuItem><MenuItem value="COMPLETED">Completed</MenuItem><MenuItem value="CANCELLED">Cancelled</MenuItem></TextField>
       </Box></Collapse>
     </Paper>
+    {generation && <Alert severity="info" onClose={() => setGeneration('')}>{active.isFetching ? generation : 'Report generated with the selected filters.'}</Alert>}
     {options.isError && <Alert severity="warning" action={<Button onClick={() => void options.refetch()}>Retry</Button>}>Unable to load department and academic filter options.</Alert>}
     <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
       <Box><Typography sx={{ fontWeight: 600 }}>{periodLabel(filters.from)} – {periodLabel(filters.to)}</Typography><Typography variant="body2" color="text.secondary">{activeLabels.length ? activeLabels.join(' · ') : 'All departments · All patient types'}</Typography></Box>
@@ -88,6 +95,8 @@ function ClinicReport({ kind, canExport, draft, setDraft, filters, setFilters }:
     {kind === 'logbook' && <Typography variant="body2" color="text.secondary">Confidential patient records — for authorized clinic personnel.</Typography>}
     <MutationFeedback open={download.isSuccess} message="CSV exported and recorded in the audit log." onClose={() => download.reset()} />
     {download.isError && <Alert severity="error">Unable to export. Try again, or narrow the logbook date range if it exceeds 5,000 visits.</Alert>}
+    {downloads.length > 0 && <Paper variant="outlined" sx={{ p: 2 }}><Typography variant="subtitle2">Recent downloads</Typography>{downloads.map((item, index) => <Typography key={`${item}-${index}`} variant="body2" color="text.secondary">{item}</Typography>)}</Paper>}
+    <Alert severity="info">Included: aggregate visit, medicine, and authorized logbook data within the selected filters. Excluded: document contents, private messages, passwords, and clinical records you are not authorized to access.</Alert>
     {active.isLoading && <LoadingState label="Loading clinic report..." />}
     {active.isError && <ErrorState message="Unable to load this report. Check the date range and selected academic period." onRetry={() => void active.refetch()} />}
     {kind === 'utilization' && utilization.data && <>

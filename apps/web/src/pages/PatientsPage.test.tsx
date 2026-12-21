@@ -49,7 +49,7 @@ describe('PatientsPage manual registration', () => {
     vi.mocked(getPatients).mockResolvedValueOnce([{ id: 'patient-1', patientNumber: 'CLN-2026-00042', type: 'STUDENT', firstName: 'Ana', lastName: 'Santos', studentProfile: { studentId: 'STU-001', program: 'Nursing' } }]);
     render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><PatientsPage /></MemoryRouter></QueryClientProvider>);
     const user = userEvent.setup();
-    await screen.findByText('Santos, Ana');
+    await screen.findAllByText('Santos, Ana');
     expect(getPatients).toHaveBeenCalledWith(undefined, 1, 20, undefined, 'ACTIVE');
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());

@@ -49,6 +49,38 @@ describe('active PatientsModule', () => {
     expect(patientFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: record.id } }));
   });
 
+  it('loads complete visit consultations and prescription details for the clinical workspace', async () => {
+    const record = { id: 'patient-1', patientNumber: 'BC-001' };
+    patientFindUnique.mockResolvedValue(record);
+
+    await controller.findOne(record.id);
+
+    expect(patientFindUnique).toHaveBeenCalledWith(expect.objectContaining({
+      include: expect.objectContaining({
+        medicalHistories: { orderBy: { recordedAt: 'desc' } },
+        visits: expect.objectContaining({
+          orderBy: { visitDate: 'desc' },
+          include: expect.objectContaining({
+            consultations: expect.objectContaining({
+              include: expect.objectContaining({
+                diagnoses: { orderBy: { createdAt: 'desc' } },
+                treatments: { orderBy: { createdAt: 'desc' } },
+                prescriptions: expect.objectContaining({
+                  include: { items: true },
+                }),
+              }),
+            }),
+          }),
+        }),
+        vaccinations: { orderBy: { receivedAt: 'desc' } },
+        screenings: { orderBy: { screenedAt: 'desc' } },
+        certificates: expect.objectContaining({
+          include: { issuedBy: { select: { displayName: true } } },
+        }),
+      }),
+    }));
+  });
+
   it('redacts sensitive health-history sections from clinic staff', async () => {
     const record = {
       id: 'patient-sensitive',

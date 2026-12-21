@@ -58,7 +58,7 @@ export class VisitStateMachine {
     visitId: string,
     nextStatus: VisitStatus,
     actorId: string,
-    options: { client?: AuditClient } = {},
+    options: { client?: AuditClient; cancellationReason?: string } = {},
   ): Promise<VisitTransitionResult> {
     const visit = await this.loadVisit(visitId, options.client);
     const previousStatus = visit.status;
@@ -71,7 +71,7 @@ export class VisitStateMachine {
       await this.ensureCompletable(visitId, previousStatus, options.client);
     }
 
-    const updated = await this.updateStatus(visitId, nextStatus, options.client);
+    const updated = await this.updateStatus(visitId, nextStatus, options.client, options.cancellationReason);
     const timestamp = await this.recordTransition(actorId, visitId, previousStatus, nextStatus, options.client);
 
     return {
@@ -113,9 +113,15 @@ export class VisitStateMachine {
     return visit;
   }
 
-  private async updateStatus(visitId: string, status: VisitStatus, client?: AuditClient) {
+  private async updateStatus(visitId: string, status: VisitStatus, client?: AuditClient, cancellationReason?: string) {
     const target = client ?? this.prisma;
-    return target.clinicVisit.update({ where: { id: visitId }, data: { status } });
+    return target.clinicVisit.update({
+      where: { id: visitId },
+      data: {
+        status,
+        ...(status === VisitStatus.CANCELLED ? { cancellationReason } : {}),
+      },
+    });
   }
 
   /**

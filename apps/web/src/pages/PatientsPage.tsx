@@ -51,7 +51,7 @@ export function PatientsPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
-  const [lifecycle, setLifecycle] = useState<'ACTIVE' | 'ARCHIVED'>('ACTIVE');
+  const [lifecycle, setLifecycle] = useState<'ACTIVE' | 'ARCHIVED' | 'ALL'>('ACTIVE');
   const [form, setForm] = useState<PatientForm>(emptyForm);
   const [formOpen, setFormOpen] = useState(false);
   const [lifecycleAction, setLifecycleAction] = useState<{ patient: Patient; restore: boolean } | null>(null);
@@ -119,7 +119,7 @@ export function PatientsPage() {
     ...patient,
     name: `${patient.lastName}, ${patient.firstName}`,
     programDepartment: patient.studentProfile?.program || patient.employeeProfile?.department || 'Not recorded',
-    status: lifecycle === 'ARCHIVED' ? 'Archived' : patient.user ? 'Portal account' : 'Manual entry',
+    status: patient.deletedAt || patient.archiveStatus === 'ARCHIVED' ? 'Archived' : patient.user ? 'Portal account' : 'Manual entry',
   })) || [];
   const portalAccountCount = tableData.filter((patient) => Boolean(patient.user)).length;
   const incompleteCount = tableData.filter((patient) => !patient.phone || !(patient.studentProfile?.studentId || patient.employeeProfile?.employeeId)).length;
@@ -171,18 +171,19 @@ export function PatientsPage() {
     { field: 'status', header: 'Status', width: '120px', render: (row: Patient) => (
       <StatusChip state={lifecycle === 'ARCHIVED' ? 'ARCHIVED' : row.user ? 'ACTIVE' : 'MANUAL'} />
     )},
-    { field: 'actions', header: 'Record action', width: '120px', render: (row: Patient) => (
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+    { field: 'actions', header: 'Record action', width: '210px', render: (row: Patient) => (
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: .5 }}>
+      <Button variant="secondary" onClick={(event) => { event.stopPropagation(); navigate(`/patients/${row.id}`); }}>Clinical record</Button>
       <Button
         variant="secondary"
         disabled={changeLifecycle.isPending}
         onClick={(event) => {
           event.stopPropagation();
-          setLifecycleAction({ patient: row, restore: lifecycle === 'ARCHIVED' });
+          setLifecycleAction({ patient: row, restore: Boolean(row.deletedAt || row.archiveStatus === 'ARCHIVED') });
         }}
       >
-        {lifecycle === 'ARCHIVED' ? <RotateCcw size={15} /> : <Archive size={15} />}
-        {lifecycle === 'ARCHIVED' ? 'Restore' : 'Archive'}
+        {row.deletedAt || row.archiveStatus === 'ARCHIVED' ? <RotateCcw size={15} /> : <Archive size={15} />}
+        {row.deletedAt || row.archiveStatus === 'ARCHIVED' ? 'Restore' : 'Archive'}
       </Button>
       </Box>
     )},
@@ -224,7 +225,8 @@ export function PatientsPage() {
           { label: 'Needs completion', value: incompleteCount, helper: 'Missing ID or contact details', icon: CircleAlert, color: '#b45309', bg: '#fffbeb' },
         ].map((item) => <Box key={item.label} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 2, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2.5, boxShadow: '0 8px 24px rgba(15, 23, 42, .04)' }}><Box sx={{ width: 42, height: 42, borderRadius: 2, display: 'grid', placeItems: 'center', color: item.color, bgcolor: item.bg }}><item.icon size={21} /></Box><Box><Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em' }}>{item.label}</Typography><Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}><Typography variant="h5" sx={{ fontWeight: 800, lineHeight: 1.2 }}>{item.value}</Typography><Typography variant="caption" color="text.secondary">{item.helper}</Typography></Box></Box></Box>)}
       </Box>
-      <Card title="Patient directory" description="Search, filter, and select a row to open the complete patient profile." className="overflow-hidden">
+      {patients.data && patients.data.length > 0 && <Card title="Recent patients" description="Fast access to the most recently listed clinical records."><Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', p: 2 }}>{patients.data.slice(0, 5).map(patient => <Button key={patient.id} variant="secondary" onClick={() => navigate(`/patients/${patient.id}`)}>{patient.lastName}, {patient.firstName}</Button>)}</Box></Card>}
+      <Card title="Patient directory" description="Search by name, patient number, student ID, or employee ID." className="overflow-hidden">
         <Box
           sx={{
             display: 'grid',
@@ -241,7 +243,7 @@ export function PatientsPage() {
           <SearchInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search by patient ID, name, or email"
+            placeholder="Search name, patient number, student ID, or employee ID"
             aria-label="Search patients"
           />
           <Box sx={{ minWidth: 0 }}>
@@ -265,11 +267,12 @@ export function PatientsPage() {
               size="small"
               label="Record status"
               value={lifecycle}
-              onChange={(event) => setLifecycle(event.target.value as 'ACTIVE' | 'ARCHIVED')}
+              onChange={(event) => setLifecycle(event.target.value as 'ACTIVE' | 'ARCHIVED' | 'ALL')}
               sx={{ minWidth: 145 }}
             >
               <MenuItem value="ACTIVE">Active</MenuItem>
               <MenuItem value="ARCHIVED">Archived</MenuItem>
+              <MenuItem value="ALL">All records</MenuItem>
             </FormField>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: { xs: 'space-between', md: 'flex-end' }, gap: 1 }}>

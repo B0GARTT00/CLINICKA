@@ -95,6 +95,20 @@ function schedulePayload(draft: {
   };
 }
 
+function scheduleValidationError(draft: { date: string; start: string; end: string; recursWeekly: boolean; recurrenceEndsAt: string }) {
+  if (!draft.date || !draft.start || !draft.end) return '';
+  const today = todayInManila();
+  if (draft.date < today) return 'Choose today or a future clinic date.';
+  if (draft.start >= draft.end) return 'End time must be later than the start time.';
+  if (new Date(dateTime(draft.date, draft.start)).getTime() <= Date.now()) {
+    return 'That start time has already passed in Philippine time. Choose a later time or another date.';
+  }
+  if (draft.recursWeekly && draft.recurrenceEndsAt && draft.recurrenceEndsAt < draft.date) {
+    return 'Repeat-until date must be on or after the first clinic date.';
+  }
+  return '';
+}
+
 export function DoctorSchedulesPanel({ doctors, canManage }: { doctors: AppointmentDoctor[]; canManage: boolean }) {
   const queryClient = useQueryClient();
   const [weekStart, setWeekStart] = useState(() => mondayOf(todayInManila()));
@@ -146,8 +160,8 @@ export function DoctorSchedulesPanel({ doctors, canManage }: { doctors: Appointm
   const disableClosure = useMutation({ mutationFn: closeClinicClosure, onSuccess: refresh });
   const enableClosure = useMutation({ mutationFn: reopenClinicClosure, onSuccess: refresh });
   const removeClosure = useMutation({ mutationFn: deleteClinicClosure, onSuccess: refresh });
-  const scheduleValid = Boolean(draft.doctorId && draft.date && draft.start && draft.end && draft.start < draft.end
-    && (!draft.recursWeekly || !draft.recurrenceEndsAt || draft.recurrenceEndsAt >= draft.date));
+  const scheduleError = scheduleValidationError(draft);
+  const scheduleValid = Boolean(draft.doctorId && draft.date && draft.start && draft.end && !scheduleError);
   const closureValid = Boolean(closureDraft.title.trim() && closureDraft.from && closureDraft.through && closureDraft.through >= closureDraft.from);
   const schedules = sessions.data ?? [];
   const closureList = closures.data ?? [];
@@ -194,17 +208,20 @@ export function DoctorSchedulesPanel({ doctors, canManage }: { doctors: Appointm
           <FormField select label="Schedule doctor" required value={draft.doctorId} onChange={event => setDraft({ ...draft, doctorId: event.target.value })}>
             {doctors.map(doctor => <MenuItem key={doctor.id} value={doctor.id}>{doctor.displayName}</MenuItem>)}
           </FormField>
-          <FormField label="Clinic date" type="date" required value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <FormField label="Clinic date" type="date" required value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayInManila() } }} />
           <FormField label="Start time" type="time" required value={draft.start} onChange={event => setDraft({ ...draft, start: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <FormField label="End time" type="time" required value={draft.end} onChange={event => setDraft({ ...draft, end: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <FormControlLabel control={<Checkbox checked={draft.recursWeekly} onChange={event => setDraft({ ...draft, recursWeekly: event.target.checked, recurrenceEndsAt: event.target.checked ? draft.recurrenceEndsAt : '' })} />} label="Repeat weekly" />
-          {draft.recursWeekly && <FormField label="Repeat until (optional)" type="date" value={draft.recurrenceEndsAt} onChange={event => setDraft({ ...draft, recurrenceEndsAt: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />}
+          {draft.recursWeekly && <FormField label="Repeat until (optional)" type="date" value={draft.recurrenceEndsAt} onChange={event => setDraft({ ...draft, recurrenceEndsAt: event.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: draft.date || todayInManila() } }} />}
           <Box sx={{ display: 'flex', gap: 1 }}>
             <Button type="submit" disabled={!scheduleValid} loading={saveSchedule.isPending}><Plus size={15} />{editingId ? 'Save schedule' : 'Add availability'}</Button>
             {editingId && <Button variant="secondary" onClick={cancelEdit}>Cancel edit</Button>}
           </Box>
         </Box>
       )}
+      {canManage && scheduleError && <Alert severity="warning" sx={{ mx: 2.5, mb: 2 }}>
+        {scheduleError}
+      </Alert>}
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2.5, pb: 2 }}>
         Availability repeats every 15 minutes for booking. Weekly rules repeat on the selected weekday until disabled or the optional end date.
       </Typography>

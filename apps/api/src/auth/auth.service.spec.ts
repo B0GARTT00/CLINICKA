@@ -199,13 +199,11 @@ describe('AuthService', () => {
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it.each(['FACULTY', 'STAFF'])('registers %s with the shared institutional role', async (patientType) => {
+  it.each(['FACULTY', 'STAFF'])('rejects %s self-registration', async (patientType) => {
     const { service, prisma } = createService();
-    prisma.role.findUnique.mockResolvedValue({ id: 'faculty-staff-role' });
-    prisma.unverifiedUser.create.mockResolvedValue({ ...demoUser, emailVerifiedAt: null });
-    await service.signup({ email: 'person@brokenshire.edu.ph', displayName: 'Pat Example', password: 'Secret123!', patientType: patientType as never, departmentId: 'dept-1', employeeId: 'EMP-0001' });
-    expect(prisma.role.findUnique).toHaveBeenCalledWith({ where: { name: 'FACULTY_STAFF' } });
-    expect(prisma.unverifiedUser.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ registrationProfile: expect.objectContaining({ patientType, departmentId: 'dept-1' }) }) }));
+    await expect(service.signup({ email: 'person@brokenshire.edu.ph', displayName: 'Pat Example', password: 'Secret123!', patientType: patientType as never, departmentId: 'dept-1' })).rejects.toThrow('Self-registration is limited to students');
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+    expect(prisma.unverifiedUser.create).not.toHaveBeenCalled();
   });
 
   it('does not provision a second patient when an activation link is repeated', async () => {

@@ -116,7 +116,7 @@ describe('LoginPage', () => {
     expect(password).toHaveAttribute('type', 'text');
   });
 
-  it('submits faculty affiliation during account signup', async () => {
+  it('limits account creation to students', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
@@ -127,17 +127,20 @@ describe('LoginPage', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Create an account' }));
     await user.type(screen.getByLabelText('Full name'), 'Pat Example');
-    await user.click(screen.getByRole('combobox', { name: 'Campus affiliation' }));
-    await user.click(await screen.findByRole('option', { name: 'Faculty' }));
+    expect(screen.queryByRole('combobox', { name: 'Campus affiliation' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('combobox', { name: 'Department' }));
     await user.click(await screen.findByRole('option', { name: 'Allied Health' }));
-    await user.type(screen.getByLabelText('Employee ID'), 'EMP-0001');
+    await user.type(screen.getByLabelText('Student ID'), '2026-0001');
+    await user.click(screen.getByRole('combobox', { name: 'Program' }));
+    await user.click(await screen.findByRole('option', { name: 'BS in Pharmacy' }));
+    await user.click(screen.getByRole('combobox', { name: 'Year level' }));
+    await user.click(await screen.findByRole('option', { name: 'Year 1' }));
     await user.type(screen.getByLabelText('Email'), 'pat@brokenshire.edu.ph');
     await user.type(screen.getByLabelText('Password'), 'Secret123!');
     await user.type(screen.getByLabelText('Confirm password'), 'Secret123!');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(signup).toHaveBeenCalledWith('pat@brokenshire.edu.ph', 'Pat Example', 'Secret123!', 'FACULTY', {
-      departmentId: 'dept-1', employeeId: 'EMP-0001', programId: undefined, section: undefined, studentId: undefined, yearLevel: undefined,
+    expect(signup).toHaveBeenCalledWith('pat@brokenshire.edu.ph', 'Pat Example', 'Secret123!', 'STUDENT', {
+      departmentId: 'dept-1', programId: 'program-1', section: undefined, studentId: '2026-0001', yearLevel: 1,
     }, expect.any(String));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Spam or Junk');
 
@@ -162,11 +165,13 @@ describe('LoginPage', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Create an account' }));
     await user.type(screen.getByLabelText('Full name'), 'Pat Example');
-    await user.click(screen.getByRole('combobox', { name: 'Campus affiliation' }));
-    await user.click(await screen.findByRole('option', { name: 'Faculty' }));
     await user.click(screen.getByRole('combobox', { name: 'Department' }));
     await user.click(await screen.findByRole('option', { name: 'Allied Health' }));
-    await user.type(screen.getByLabelText('Employee ID'), 'EMP-0001');
+    await user.type(screen.getByLabelText('Student ID'), '2026-0001');
+    await user.click(screen.getByRole('combobox', { name: 'Program' }));
+    await user.click(await screen.findByRole('option', { name: 'BS in Pharmacy' }));
+    await user.click(screen.getByRole('combobox', { name: 'Year level' }));
+    await user.click(await screen.findByRole('option', { name: 'Year 1' }));
     await user.type(screen.getByLabelText('Email'), 'pat@brokenshire.edu.ph');
     await user.type(screen.getByLabelText('Password'), 'Secret123!');
     await user.type(screen.getByLabelText('Confirm password'), 'Secret123!');
