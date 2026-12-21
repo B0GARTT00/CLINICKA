@@ -16,6 +16,14 @@ import { CreateAcademicYearDto, CreateSemesterDto } from './dto';
 export class AcademicController {
   constructor(private readonly academic: AcademicService) {}
 
+  @Get('active')
+  @Roles(UserRole.ADMINISTRATOR, UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR, UserRole.DENTIST, UserRole.STUDENT, UserRole.FACULTY_STAFF)
+  @Permissions(Permission.ACADEMIC_READ)
+  @ApiOperation({ summary: 'Get the globally active academic year and semester' })
+  activePeriod() {
+    return this.academic.activePeriod();
+  }
+
   @Get()
   @Roles(UserRole.ADMINISTRATOR, UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF)
   @Permissions(Permission.ACADEMIC_READ)
@@ -59,5 +67,21 @@ export class AcademicController {
   @ApiOperation({ summary: 'Activate one semester and its owning academic year' })
   activateSemester(@Param('id') id: string) {
     return this.academic.activateSemester(id);
+  }
+
+  @Post(':id/archive')
+  @Roles(UserRole.ADMINISTRATOR)
+  @Permissions(Permission.ACADEMIC_MANAGE)
+  @ApiOperation({ summary: 'Archive an inactive academic year and its semesters' })
+  archiveYear(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.academic.archiveYear(id, request.user.id);
+  }
+
+  @Post('semesters/:id/archive')
+  @Roles(UserRole.ADMINISTRATOR)
+  @Permissions(Permission.ACADEMIC_MANAGE)
+  @ApiOperation({ summary: 'Archive an inactive semester' })
+  archiveSemester(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.academic.archiveSemester(id, request.user.id);
   }
 }

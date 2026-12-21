@@ -19,6 +19,11 @@ The service rejects invalid writes with `400` or `409`. Database check
 constraints also reject reversed date ranges. Foreign keys use `RESTRICT`, so a
 period referenced by historical requirements or clearances cannot be deleted.
 
+Inactive periods can be archived after they are no longer active. Archiving an
+academic year also archives its semesters. Archived periods remain available as
+historical context for linked requirements and clearances, but cannot be
+activated again.
+
 ## Active-period policy
 
 Exactly zero or one academic year may be active, and exactly zero or one
@@ -31,6 +36,11 @@ When a request supplies IDs, eligibility uses those periods even if they are no
 longer active. When IDs are omitted, eligibility uses the single active year and
 semester. It fails closed if no active year exists or legacy data contains more
 than one active record; it never selects an arbitrary database row.
+
+The active year and semester labels are available to all signed-in roles and
+display in the application header. The period-management page is administrator-
+only. Clinic nurses and staff retain read access to the period list where it is
+needed to configure requirements; period writes are administrator-only.
 
 The nullable unique `activeKey` columns enforce the singleton rule in MySQL:
 the active row owns key `1`, while inactive rows store `NULL`.

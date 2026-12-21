@@ -153,7 +153,7 @@ export const ROUTE_PERMISSIONS: Record<string, RouteRule> = {
   '/reports': { permissions: ['reports.read'] },
   '/admin/users': { permissions: ['users.manage'] },
   '/admin/roles': { permissions: ['roles.manage'] },
-  '/admin/academic-years': { permissions: ['academic.read'] },
+  '/admin/academic-years': { permissions: ['academic.read'], roles: ['ADMINISTRATOR'] },
   '/admin/audit-logs': { permissions: ['audit.read'] },
   '/settings': {},
   '/clinic/clinician-tickets': { permissions: ['clinician_tickets.manage'], roles: ['CLINIC_NURSE'] },

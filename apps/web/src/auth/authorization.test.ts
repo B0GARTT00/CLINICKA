@@ -34,6 +34,10 @@ describe('frontend route authorization policy', () => {
     expect(canAccessPath('/requirements/submissions', ['DOCTOR'])).toBe(true);
     expect(canAccessPath('/admin/users', ['CLINIC_NURSE'])).toBe(false);
     expect(canAccessPath('/admin/users', ['ADMINISTRATOR'])).toBe(true);
+    for (const role of ['CLINIC_NURSE', 'CLINIC_STAFF', 'DOCTOR', 'DENTIST', 'STUDENT', 'FACULTY_STAFF'] as const) {
+      expect(canAccessPath('/admin/academic-years', [role])).toBe(false);
+    }
+    expect(canAccessPath('/admin/academic-years', ['ADMINISTRATOR'])).toBe(true);
     expect(canAccessPath('/announcements', ['STUDENT'])).toBe(false);
     expect(canAccessPath('/announcements', ['FACULTY_STAFF'])).toBe(false);
     expect(canAccessPath('/announcements', ['CLINIC_STAFF'])).toBe(true);

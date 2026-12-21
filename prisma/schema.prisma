@@ -566,6 +566,7 @@ model AcademicYear {
   endsAt       DateTime
   isActive     Boolean             @default(false)
   activeKey    Int?                @unique
+  archiveStatus ArchiveStatus      @default(ACTIVE)
   semesters    Semester[]
   requirements HealthRequirement[]
   clearances   Clearance[]
@@ -583,6 +584,7 @@ model Semester {
   endsAt         DateTime
   isActive       Boolean             @default(false)
   activeKey      Int?                @unique
+  archiveStatus  ArchiveStatus       @default(ACTIVE)
   requirements   HealthRequirement[]
   clearances     Clearance[]
 

@@ -84,7 +84,7 @@ export const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   [Permission.CLINICIAN_TICKETS_MANAGE]: 'Create one-use temporary clinician access tickets.',
   [Permission.ROLES_MANAGE]: 'Inspect the configured role and permission catalogue.',
   [Permission.AUDIT_READ]: 'Read the immutable audit trail.',
-  [Permission.ACADEMIC_READ]: 'List academic years and semesters.',
+  [Permission.ACADEMIC_READ]: 'Read active period metadata and list periods where permitted.',
   [Permission.ACADEMIC_MANAGE]: 'Create academic years and semesters.',
   [Permission.PATIENTS_READ]: 'List and read patient registry records.',
   [Permission.PATIENTS_MANAGE]: 'Create, update, archive, and restore patient records.',

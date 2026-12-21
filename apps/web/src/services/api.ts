@@ -792,7 +792,17 @@ export async function getAdminRoles() {
   return response.data;
 }
 
-export type AcademicYear = { id: string; label: string; startsAt: string; endsAt: string; isActive: boolean; semesters: { id: string; label: string; term: string; startsAt: string; endsAt: string; isActive: boolean }[]; _count: { requirements: number; clearances: number } };
+export type AcademicYear = { id: string; label: string; startsAt: string; endsAt: string; isActive: boolean; archiveStatus: 'ACTIVE' | 'ARCHIVED'; semesters: { id: string; label: string; term: string; startsAt: string; endsAt: string; isActive: boolean; archiveStatus: 'ACTIVE' | 'ARCHIVED' }[]; _count: { requirements: number; clearances: number } };
+
+export type ActiveAcademicPeriod = {
+  academicYear: { id: string; label: string } | null;
+  semester: { id: string; label: string } | null;
+};
+
+export async function getActiveAcademicPeriod() {
+  const response = await api.get<ActiveAcademicPeriod>('/academic-years/active');
+  return response.data;
+}
 
 export async function getAcademicYears() {
   const response = await api.get<AcademicYear[]>('/academic-years');
@@ -801,6 +811,31 @@ export async function getAcademicYears() {
 
 export async function createAcademicYear(data: { label: string; startsAt: string; endsAt: string }) {
   const response = await api.post<AcademicYear>('/academic-years', data);
+  return response.data;
+}
+
+export async function createSemester(data: { academicYearId: string; term: string; label: string; startsAt: string; endsAt: string }) {
+  const response = await api.post<AcademicYear['semesters'][number]>('/academic-years/semesters', data);
+  return response.data;
+}
+
+export async function activateAcademicYear(id: string) {
+  const response = await api.post<AcademicYear>(`/academic-years/${id}/activate`);
+  return response.data;
+}
+
+export async function activateSemester(id: string) {
+  const response = await api.post<AcademicYear['semesters'][number]>(`/academic-years/semesters/${id}/activate`);
+  return response.data;
+}
+
+export async function archiveAcademicYear(id: string) {
+  const response = await api.post<AcademicYear>(`/academic-years/${id}/archive`);
+  return response.data;
+}
+
+export async function archiveSemester(id: string) {
+  const response = await api.post<AcademicYear['semesters'][number]>(`/academic-years/semesters/${id}/archive`);
   return response.data;
 }
 

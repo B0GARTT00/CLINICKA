@@ -12,12 +12,10 @@ const PATIENT_SELF_SERVICE = [Permission.OWN_PROFILE_READ, Permission.OWN_PROFIL
 /**
  * Single source of truth for what each role may do.
  *
- * Every entry below is derived from the role set the endpoint already required,
- * so the table grants nothing new: it records the existing intent in a form the
- * `AuthorizationGuard` can enforce uniformly. The invariant is one-directional
- * — a role listed on a route's `@Roles(...)` must hold every permission that
- * route demands — and `role-permissions.spec.ts` fails the build when the two
- * drift apart.
+ * The table records the capabilities each role holds in a form the
+ * `AuthorizationGuard` can enforce uniformly. Academic-period read access is
+ * limited to non-sensitive active-period metadata for the global app header;
+ * `role-permissions.spec.ts` verifies route roles hold every required permission.
  *
  * A role holds only what its operational duties need. Students and faculty see
  * their own record, published announcements, their own notifications, the
@@ -74,6 +72,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ],
 
   [UserRole.DOCTOR]: [
+    Permission.ACADEMIC_READ,
     Permission.APPOINTMENTS_READ,
     Permission.APPOINTMENTS_CHECK_IN,
     Permission.CERTIFICATES_READ,
@@ -105,6 +104,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     ...SELF_SERVICE,
   ],
   [UserRole.DENTIST]: [
+    Permission.ACADEMIC_READ,
     Permission.PATIENTS_READ,
     Permission.PATIENTS_MANAGE,
     Permission.CLINICAL_READ,
@@ -157,6 +157,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ],
 
   [UserRole.STUDENT]: [
+    Permission.ACADEMIC_READ,
     Permission.ANNOUNCEMENTS_READ,
     Permission.CLEARANCES_REQUEST,
     Permission.DOCUMENTS_READ,
@@ -170,6 +171,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ],
 
   [UserRole.FACULTY_STAFF]: [
+    Permission.ACADEMIC_READ,
     Permission.ANNOUNCEMENTS_READ,
     Permission.CLEARANCES_REQUEST,
     Permission.DOCUMENTS_READ,

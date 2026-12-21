@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
@@ -34,6 +35,7 @@ import Avatar from '@mui/material/Avatar';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import Chip from '@mui/material/Chip';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
@@ -48,7 +50,7 @@ import Typography from '@mui/material/Typography';
 import TextField from '@mui/material/TextField';
 import { useAuth } from '../hooks/useAuth';
 import { canAccessPath } from '../auth/authorization';
-import { getConversations, getNotifications, getPatients, SERVER_FORBIDDEN_EVENT } from '../services/api';
+import { getActiveAcademicPeriod, getConversations, getNotifications, getPatients, SERVER_FORBIDDEN_EVENT } from '../services/api';
 import { Modal } from '../components/ui/Modal';
 
 const drawerWidth = 268;
@@ -105,6 +107,12 @@ export function AppLayout() {
   const [serverDenied, setServerDenied] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const activeAcademicPeriod = useQuery({
+    queryKey: ['active-academic-period'],
+    queryFn: getActiveAcademicPeriod,
+    staleTime: 60_000,
+    refetchInterval: 30_000,
+  });
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: getNotifications, refetchInterval: 30_000 });
   const unreadCount = notifications.data?.filter((item) => item.status === 'UNREAD').length ?? 0;
   const messages = useQuery({ queryKey: ['conversations'], queryFn: getConversations, refetchInterval: 30_000, enabled: Boolean(auth.user && canAccessPath('/messages', auth.user.roles)) });
@@ -323,6 +331,23 @@ export function AppLayout() {
               </Box>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, md: 1.5 } }}>
+              <Chip
+                icon={<CalendarRange size={15} />}
+                label={
+                  activeAcademicPeriod.isError
+                    ? 'Academic period unavailable'
+                    : activeAcademicPeriod.isLoading
+                      ? 'Loading academic period'
+                      : activeAcademicPeriod.data?.academicYear
+                        ? `${activeAcademicPeriod.data.academicYear.label}${activeAcademicPeriod.data.semester ? ` · ${activeAcademicPeriod.data.semester.label}` : ''}`
+                        : 'No active academic period'
+                }
+                color={activeAcademicPeriod.data?.academicYear ? 'success' : 'default'}
+                variant="outlined"
+                size="small"
+                aria-label="Active academic period"
+                sx={{ maxWidth: { xs: 145, sm: 230, md: 280 }, '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
+              />
               <ButtonBase
                 onClick={() => setSearchOpen(true)}
                 aria-label="Search CLINICKA"
