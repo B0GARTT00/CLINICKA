@@ -41,7 +41,7 @@ export function AppointmentsPage() {
     durationMins: '30',
   });
   const [checkInHandoff, setCheckInHandoff] = useState<ClinicVisit | null>(null);
-  const appointments = useQuery({ queryKey: ['appointments'], queryFn: getAppointments, refetchInterval: 30_000 });
+  const appointments = useQuery({ queryKey: ['appointments'], queryFn: () => getAppointments(), refetchInterval: 30_000 });
   const doctors = useQuery({ queryKey: ['appointment-doctors'], queryFn: getAppointmentDoctors });
   const duration = Number(form.durationMins);
   const validDuration = Number.isInteger(duration) && duration >= 10 && duration <= 240;
@@ -66,19 +66,21 @@ export function AppointmentsPage() {
     onSuccess: () => {
       setForm({ patientId: '', assignedToId: '', date: '', scheduledAt: '', purpose: '', durationMins: '30' });
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      void queryClient.invalidateQueries({ queryKey: ['appointments-week'] });
       void queryClient.invalidateQueries({ queryKey: ['doctor-availability'] });
     },
   });
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: 'APPROVED' | 'CANCELLED' }) =>
       updateAppointmentStatus(id, status),
-    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['appointments'] }); await queryClient.invalidateQueries({ queryKey: ['doctor-availability'] }); },
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['appointments'] }); await queryClient.invalidateQueries({ queryKey: ['appointments-week'] }); await queryClient.invalidateQueries({ queryKey: ['doctor-availability'] }); },
   });
   const checkIn = useMutation({
     mutationFn: (id: string) => checkInAppointment(id),
     onSuccess: (visit) => {
       setCheckInHandoff(visit);
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      void queryClient.invalidateQueries({ queryKey: ['appointments-week'] });
       void queryClient.invalidateQueries({ queryKey: ['active-visits'] });
     },
   });

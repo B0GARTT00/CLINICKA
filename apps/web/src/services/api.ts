@@ -342,8 +342,8 @@ export type Appointment = {
   patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'>;
 };
 
-export async function getAppointments() {
-  const response = await api.get<Appointment[]>('/appointments');
+export async function getAppointments(params?: { from: string; to: string }) {
+  const response = await api.get<Appointment[]>('/appointments', { params });
   return response.data;
 }
 
@@ -938,11 +938,22 @@ export async function exportClinicReport(kind: 'utilization' | 'medicine-summary
 }
 
 export type AppointmentDoctor = { id: string; displayName: string };
-export type DoctorSchedule = { id: string; doctorId: string; startsAt: string; endsAt: string; doctor: AppointmentDoctor };
+export type DoctorSchedule = { id: string; doctorId: string; startsAt: string; endsAt: string; recursWeekly: boolean; recurrenceEndsAt: string | null; isActive: boolean; doctor: AppointmentDoctor };
+export type ClinicClosure = { id: string; title: string; type: 'HOLIDAY' | 'CLINIC_CLOSURE'; startsAt: string; endsAt: string; isActive: boolean };
 export async function getAppointmentDoctors() { return (await api.get<AppointmentDoctor[]>('/appointments/doctors')).data; }
-export async function getDoctorSchedules() { return (await api.get<DoctorSchedule[]>('/appointments/doctor-schedules')).data; }
+export async function getDoctorSchedules(params: { from: string; to: string }) { return (await api.get<DoctorSchedule[]>('/appointments/doctor-schedules', { params })).data; }
 export async function getDoctorAvailability(params: { doctorId: string; from: string; to: string; durationMins: number; patientId?: string }) {
   return (await api.get<{ doctorId: string; timezone: string; days: { date: string; starts: string[] }[] }>('/appointments/availability', { params })).data;
 }
-export async function createDoctorSchedule(data: { doctorId: string; startsAt: string; endsAt: string }) { return (await api.post<DoctorSchedule>('/appointments/doctor-schedules', data)).data; }
+export type DoctorScheduleInput = { doctorId: string; startsAt: string; endsAt: string; recursWeekly: boolean; recurrenceEndsAt?: string };
+export async function createDoctorSchedule(data: DoctorScheduleInput) { return (await api.post<DoctorSchedule>('/appointments/doctor-schedules', data)).data; }
+export async function updateDoctorSchedule(id: string, data: DoctorScheduleInput) { return (await api.patch<DoctorSchedule>('/appointments/doctor-schedules/' + id, data)).data; }
 export async function closeDoctorSchedule(id: string) { return (await api.patch('/appointments/doctor-schedules/' + id + '/close')).data; }
+export async function reopenDoctorSchedule(id: string) { return (await api.patch('/appointments/doctor-schedules/' + id + '/reopen')).data; }
+export async function deleteDoctorSchedule(id: string) { return (await api.delete('/appointments/doctor-schedules/' + id)).data; }
+export async function getClinicClosures(params: { from: string; to: string }) { return (await api.get<ClinicClosure[]>('/appointments/closures', { params })).data; }
+export async function createClinicClosure(data: Omit<ClinicClosure, 'id' | 'isActive'>) { return (await api.post<ClinicClosure>('/appointments/closures', data)).data; }
+export async function updateClinicClosure(id: string, data: Omit<ClinicClosure, 'id' | 'isActive'>) { return (await api.patch<ClinicClosure>('/appointments/closures/' + id, data)).data; }
+export async function closeClinicClosure(id: string) { return (await api.patch('/appointments/closures/' + id + '/close')).data; }
+export async function reopenClinicClosure(id: string) { return (await api.patch('/appointments/closures/' + id + '/reopen')).data; }
+export async function deleteClinicClosure(id: string) { return (await api.delete('/appointments/closures/' + id)).data; }

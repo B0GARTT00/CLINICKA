@@ -10,6 +10,7 @@ describe('AppointmentsService scheduling integration', () => {
     patient: { findFirst: jest.fn() },
     appointment: {
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -45,6 +46,37 @@ describe('AppointmentsService scheduling integration', () => {
     );
     prisma.appointment.create.mockResolvedValue({ id: 'appointment-1', patient });
     audit.record.mockResolvedValue({});
+  });
+
+  it('limits doctors to their own upcoming appointments', async () => {
+    prisma.appointment.findMany.mockResolvedValue([]);
+
+    await service.upcoming('doctor-1');
+
+    expect(prisma.appointment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ assignedToId: 'doctor-1' }),
+    }));
+  });
+
+  it('prevents a doctor from checking in another doctor’s appointment', async () => {
+    prisma.appointment.findFirst.mockResolvedValue(null);
+
+    await expect(service.checkIn('appointment-2', 'doctor-1', 'doctor-1')).rejects.toThrow('Appointment not found');
+    expect(stateMachine.checkIn).not.toHaveBeenCalled();
+  });
+
+  it('returns appointments for a requested week and requires both range dates', async () => {
+    prisma.appointment.findMany.mockResolvedValue([]);
+
+    await service.upcoming('doctor-1', { from: '2027-01-04', to: '2027-01-10' });
+
+    expect(prisma.appointment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        assignedToId: 'doctor-1',
+        scheduledAt: { gte: new Date('2027-01-03T16:00:00.000Z'), lt: new Date('2027-01-10T16:00:00.000Z') },
+      }),
+    }));
+    expect(() => service.upcoming('doctor-1', { from: '2027-01-04' })).toThrow('both the start and end dates');
   });
 
   it('rejects a competing partially overlapping slot', async () => {

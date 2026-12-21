@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { AppointmentStatus } from '@prisma/client';
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse, ApiForbiddenResponse } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '../auth/types/authenticated-request';
@@ -9,7 +9,12 @@ import { Permissions } from '../auth/decorators/permissions.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import {
   CreateDoctorAvailabilityDto,
+  CreateClinicClosureDto,
   DoctorAvailabilityQueryDto,
+  AppointmentRangeQueryDto,
+  DoctorScheduleRangeQueryDto,
+  ClinicClosureRangeQueryDto,
+  UpdateDoctorAvailabilityDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
   RescheduleAppointmentDto,
@@ -35,31 +40,84 @@ export class AppointmentsController {
   @Get('availability')
   @Roles(UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR)
   @Permissions(Permission.APPOINTMENTS_READ)
-  availability(@Query() query: DoctorAvailabilityQueryDto) { return this.schedules.availability(query); }
+  availability(@Query() query: DoctorAvailabilityQueryDto, @Req() request: AuthenticatedRequest) {
+    const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : query.doctorId;
+    return this.schedules.availability({ ...query, doctorId });
+  }
 
   @Get('doctor-schedules')
   @Roles(UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR)
   @Permissions(Permission.APPOINTMENTS_READ)
-  sessions() { return this.schedules.listSessions(); }
+  sessions(@Query() query: DoctorScheduleRangeQueryDto, @Req() request: AuthenticatedRequest) {
+    const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : undefined;
+    return this.schedules.listSessions(query, doctorId);
+  }
 
   @Post('doctor-schedules')
   @Roles(...SCHEDULING_ROLES)
   @Permissions(Permission.APPOINTMENTS_MANAGE)
+  @ApiOperation({ summary: 'Create a dated or weekly recurring doctor schedule' })
   createSession(@Body() dto: CreateDoctorAvailabilityDto, @Req() request: AuthenticatedRequest) { return this.schedules.createSession(dto, request.user.id); }
+
+  @Patch('doctor-schedules/:id')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  updateSession(@Param('id') id: string, @Body() dto: UpdateDoctorAvailabilityDto, @Req() request: AuthenticatedRequest) { return this.schedules.updateSession(id, dto, request.user.id); }
 
   @Patch('doctor-schedules/:id/close')
   @Roles(...SCHEDULING_ROLES)
   @Permissions(Permission.APPOINTMENTS_MANAGE)
   closeSession(@Param('id') id: string, @Req() request: AuthenticatedRequest) { return this.schedules.closeSession(id, request.user.id); }
 
+  @Patch('doctor-schedules/:id/reopen')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  reopenSession(@Param('id') id: string, @Req() request: AuthenticatedRequest) { return this.schedules.setSessionActive(id, true, request.user.id); }
+
+  @Delete('doctor-schedules/:id')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  deleteSession(@Param('id') id: string, @Req() request: AuthenticatedRequest) { return this.schedules.deleteSession(id, request.user.id); }
+
+  @Get('closures')
+  @Roles(UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR)
+  @Permissions(Permission.APPOINTMENTS_READ)
+  closures(@Query() query: ClinicClosureRangeQueryDto) { return this.schedules.listClosures(query); }
+
+  @Post('closures')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  createClosure(@Body() dto: CreateClinicClosureDto, @Req() request: AuthenticatedRequest) { return this.schedules.createClosure(dto, request.user.id); }
+
+  @Patch('closures/:id')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  updateClosure(@Param('id') id: string, @Body() dto: CreateClinicClosureDto, @Req() request: AuthenticatedRequest) { return this.schedules.updateClosure(id, dto, request.user.id); }
+
+  @Patch('closures/:id/close')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  closeClosure(@Param('id') id: string, @Req() request: AuthenticatedRequest) { return this.schedules.setClosureActive(id, false, request.user.id); }
+
+  @Patch('closures/:id/reopen')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  reopenClosure(@Param('id') id: string, @Req() request: AuthenticatedRequest) { return this.schedules.setClosureActive(id, true, request.user.id); }
+
+  @Delete('closures/:id')
+  @Roles(...SCHEDULING_ROLES)
+  @Permissions(Permission.APPOINTMENTS_MANAGE)
+  deleteClosure(@Param('id') id: string, @Req() request: AuthenticatedRequest) { return this.schedules.deleteClosure(id, request.user.id); }
+
   @Get()
   @Roles(UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR)
   @Permissions(Permission.APPOINTMENTS_READ)
-  @ApiOperation({ summary: 'List upcoming appointments', description: 'Requires appointments.read permission.' })
+  @ApiOperation({ summary: 'List upcoming appointments or appointments in a date range', description: 'Doctors only receive appointments assigned to their own account.' })
   @ApiResponse({ status: 200, description: 'Upcoming appointments retrieved.' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
-  upcoming() {
-    return this.appointments.upcoming();
+  upcoming(@Query() query: AppointmentRangeQueryDto, @Req() request: AuthenticatedRequest) {
+    const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : undefined;
+    return this.appointments.upcoming(doctorId, query);
   }
 
   @Post()
@@ -96,7 +154,8 @@ export class AppointmentsController {
   @ApiResponse({ status: 201, description: 'Patient checked in.' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
   checkIn(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.appointments.checkIn(id, request.user.id);
+    const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : undefined;
+    return this.appointments.checkIn(id, request.user.id, doctorId);
   }
 
   @Post(':id/reschedule')

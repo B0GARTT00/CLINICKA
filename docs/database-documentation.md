@@ -68,12 +68,16 @@ The clinicka database is a MySQL database managed through Prisma ORM. It covers 
 | Model | Purpose |
 |-------|---------|
 | `Appointment` | Scheduled patient appointments |
+| `DoctorAvailability` | Dated clinic sessions and weekly recurring doctor availability |
+| `ClinicClosure` | Holidays and clinic closure time ranges |
 
 **Key design choices:**
 - Links to `Patient` and optionally to `User` (assigned clinician)
 - Uses `AppointmentStatus`, `AppointmentPriority`, `AppointmentType` enums
 - Composite index on `[patientId, scheduledAt]` for schedule lookups
 - Soft delete via `cancellationReason` and status changes rather than row deletion
+- Availability rows may repeat weekly until disabled or an optional end date; overlapping windows are rejected
+- Active clinic closures suppress availability and cannot strand active appointments
 
 ### 5. Health Records
 
@@ -201,7 +205,7 @@ npm run prisma:seed
 | JWT refresh tokens | `RefreshToken` with hash storage and revocation |
 | Patient registration and profiles | `Patient`, `StudentProfile`, `EmployeeProfile`, `EmergencyContact` |
 | Clinical visits and consultations | `ClinicVisit`, `VitalSign`, `Consultation`, `Diagnosis`, `Treatment`, `Prescription`, `PrescriptionItem` |
-| Appointments | `Appointment` with status, priority, type, and clinician assignment |
+| Appointments | `Appointment`, `DoctorAvailability`, and `ClinicClosure` with clinician assignment and recurring schedules |
 | Health requirements and clearances | `HealthRequirement`, `RequirementSubmission`, `Clearance`, tied to `AcademicYear`/`Semester` |
 | Vaccinations and screenings | `VaccinationRecord`, `HealthScreening` |
 | Certificates and documents | `MedicalCertificate`, `Document` |
@@ -217,7 +221,7 @@ npm run prisma:seed
 - Users/Auth: 7 tables (`User`, `Role`, `Permission`, `UserRole`, `RolePermission`, `RefreshToken`, `AuditLog`)
 - Patients: 7 tables (`Patient`, `StudentProfile`, `EmployeeProfile`, `EmergencyContact`, `MedicalHistory`, `MedicalCondition`, `Allergy`)
 - Clinical: 8 tables (`ClinicVisit`, `VitalSign`, `Consultation`, `Diagnosis`, `Treatment`, `Prescription`, `PrescriptionItem`, `EmergencyCase`)
-- Appointments: 1 table (`Appointment`)
+- Appointments: 3 tables (`Appointment`, `DoctorAvailability`, `ClinicClosure`)
 - Health Records: 7 tables (`AcademicYear`, `Semester`, `HealthRequirement`, `RequirementSubmission`, `Clearance`, `VaccinationRecord`, `HealthScreening`, `MedicalCertificate`, `Document`)
 - Inventory: 5 tables (`Medicine`, `MedicineBatch`, `InventoryTransaction`, `MedicineDispensation`, `MedicineDispensationItem`)
 - System: 4 tables (`Notification`, `Announcement`, `Archive`, `SystemSetting`)

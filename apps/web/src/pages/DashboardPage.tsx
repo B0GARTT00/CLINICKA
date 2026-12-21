@@ -55,7 +55,7 @@ function ClinicDashboard() {
   const auth = useAuth();
   const canManageAnnouncements = Boolean(auth.user && canAccessPath('/announcements', auth.user.roles));
   const summary = useQuery({ queryKey: ['reports-summary'], queryFn: getReportsSummary });
-  const appointments = useQuery({ queryKey: ['dashboard-appointments'], queryFn: getAppointments });
+  const appointments = useQuery({ queryKey: ['dashboard-appointments'], queryFn: () => getAppointments() });
   const inventory = useQuery({ queryKey: ['dashboard-inventory'], queryFn: getMedicines });
   const announcements = useQuery({ queryKey: ['dashboard-announcements'], queryFn: getAnnouncements, enabled: canManageAnnouncements });
   const upcoming = appointments.data?.slice(0, 4) ?? [];

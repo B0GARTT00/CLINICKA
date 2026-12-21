@@ -10,8 +10,9 @@ let roles = ['CLINIC_NURSE'];
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'nurse', roles } }) }));
 vi.mock('../components/PatientPicker', () => ({ PatientPicker: ({ onChange }: { onChange: (id: string) => void }) => <button type="button" onClick={() => onChange('patient-1')}>Select Ana Santos</button> }));
 vi.mock('../services/api', () => ({
-  getAppointments: vi.fn().mockResolvedValue([]), getAppointmentDoctors: vi.fn(), getDoctorAvailability: vi.fn(), getDoctorSchedules: vi.fn().mockResolvedValue([]),
-  createAppointment: vi.fn(), updateAppointmentStatus: vi.fn(), checkInAppointment: vi.fn(), createDoctorSchedule: vi.fn(), closeDoctorSchedule: vi.fn(),
+  getAppointments: vi.fn().mockResolvedValue([]), getAppointmentDoctors: vi.fn(), getDoctorAvailability: vi.fn(), getDoctorSchedules: vi.fn().mockResolvedValue([]), getClinicClosures: vi.fn().mockResolvedValue([]),
+  createAppointment: vi.fn(), updateAppointmentStatus: vi.fn(), checkInAppointment: vi.fn(), createDoctorSchedule: vi.fn(), updateDoctorSchedule: vi.fn(), closeDoctorSchedule: vi.fn(), reopenDoctorSchedule: vi.fn(), deleteDoctorSchedule: vi.fn(),
+  createClinicClosure: vi.fn(), closeClinicClosure: vi.fn(), reopenClinicClosure: vi.fn(), deleteClinicClosure: vi.fn(),
 }));
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const morning = new Date(day + 'T09:00:00+08:00').toISOString();
@@ -52,22 +53,22 @@ it('does not reuse another doctor’s time and explains when no dates are availa
   expect(screen.getByRole('button', { name: /^Schedule$/ })).toBeDisabled();
   expect(createAppointment).not.toHaveBeenCalled();
 });
-it('allows clinic staff to enter separate dated hours for a doctor', async () => {
+it('allows clinic staff to create recurring weekly hours for a doctor', async () => {
   vi.mocked(createDoctorSchedule).mockResolvedValue({ id: 'session' } as never);
   renderPage(); const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: /Doctor schedules/ }));
+  await screen.findByText('Weekly schedule');
   await user.click(screen.getByLabelText('Schedule doctor *'));
   await user.click(await screen.findByRole('option', { name: 'Doctor Two' }));
   await user.type(screen.getByLabelText(/^Clinic date/), '2027-01-05');
   await user.type(screen.getByLabelText(/^Start time/), '13:00');
   await user.type(screen.getByLabelText(/^End time/), '16:00');
-  await user.click(screen.getByRole('button', { name: 'Add clinic hours' }));
-  await waitFor(() => expect(createDoctorSchedule).toHaveBeenCalledWith({ doctorId: 'doc-2', startsAt: '2027-01-05T05:00:00.000Z', endsAt: '2027-01-05T08:00:00.000Z' }));
+  await user.click(screen.getByLabelText('Repeat weekly'));
+  await user.click(screen.getByRole('button', { name: 'Add availability' }));
+  await waitFor(() => expect(createDoctorSchedule).toHaveBeenCalledWith({ doctorId: 'doc-2', startsAt: '2027-01-05T05:00:00.000Z', endsAt: '2027-01-05T08:00:00.000Z', recursWeekly: true }));
 });
 it('keeps doctor accounts read-only for scheduling', async () => {
   roles = ['DOCTOR']; renderPage();
   await screen.findByText('Appointments');
   expect(screen.queryByRole('button', { name: /^Schedule$/ })).not.toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole('button', { name: /Doctor schedules/ }));
   expect(screen.queryByRole('button', { name: 'Add clinic hours' })).not.toBeInTheDocument();
 });

@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { APPOINTMENT_CAPACITY_POLICY, CapacityChecker } from './capacity/capacity-checker';
 import { AppointmentStateMachine } from './state-machine/appointment-state-machine';
 import { DoctorAvailabilityService, scheduleConflict } from './doctor-availability.service';
-import { CreateAppointmentDto } from './dto';
+import { AppointmentRangeQueryDto, CreateAppointmentDto } from './dto';
 
 /**
  * AppointmentsService
@@ -66,15 +66,25 @@ export class AppointmentsService {
     return appointment;
   }
 
-  upcoming() {
+  upcoming(doctorId?: string, range: AppointmentRangeQueryDto = {}) {
+    const hasRange = Boolean(range.from || range.to);
+    if (hasRange && (!range.from || !range.to)) {
+      throw new BadRequestException('Provide both the start and end dates.');
+    }
+    const start = range.from ? new Date(`${range.from}T00:00:00+08:00`) : new Date();
+    const end = range.to ? new Date(new Date(`${range.to}T00:00:00+08:00`).getTime() + 24 * 60 * 60 * 1000) : undefined;
+    if (end && (start >= end || end.getTime() - start.getTime() > 31 * 24 * 60 * 60 * 1000)) {
+      throw new BadRequestException('Choose an ordered appointment date range of at most 31 days.');
+    }
     return this.prisma.appointment.findMany({
       where: {
-        scheduledAt: { gte: new Date() },
+        ...(end ? { scheduledAt: { gte: start, lt: end } } : { scheduledAt: { gte: start } }),
+        ...(doctorId ? { assignedToId: doctorId } : {}),
         status: { notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW, AppointmentStatus.COMPLETED, AppointmentStatus.RESCHEDULED] },
       },
       include: { patient: true, assignedTo: { select: { id: true, displayName: true } } },
       orderBy: { scheduledAt: 'asc' },
-      take: 100,
+      take: end ? 500 : 100,
     });
   }
 
@@ -98,7 +108,11 @@ export class AppointmentsService {
    *   4. Transition the appointment to CHECKED_IN.
    *   5. Audit both the visit creation and the status transition.
    */
-  async checkIn(id: string, actorId: string) {
+  async checkIn(id: string, actorId: string, doctorId?: string) {
+    if (doctorId) {
+      const appointment = await this.prisma.appointment.findFirst({ where: { id, assignedToId: doctorId }, select: { id: true } });
+      if (!appointment) throw new NotFoundException('Appointment not found.');
+    }
     return this.stateMachine.checkIn(id, actorId);
   }
 

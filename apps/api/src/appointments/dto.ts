@@ -1,5 +1,5 @@
-import { AppointmentPriority, AppointmentStatus, AppointmentType } from '@prisma/client';
-import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, Min, Matches, MinLength } from 'class-validator';
+import { AppointmentPriority, AppointmentStatus, AppointmentType, ClinicClosureType } from '@prisma/client';
+import { IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, Min, Matches, MinLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateAppointmentDto {
@@ -64,8 +64,30 @@ export class DoctorAvailabilityQueryDto {
   @IsOptional() @IsString() patientId?: string;
 }
 
+export class AppointmentRangeQueryDto {
+  @IsOptional() @IsDateString({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
+}
+
+export class DoctorScheduleRangeQueryDto extends AppointmentRangeQueryDto {
+  @IsOptional() @IsString() doctorId?: string;
+}
+
 export class CreateDoctorAvailabilityDto {
   @IsString() @MinLength(1) doctorId!: string;
+  @IsDateString() startsAt!: string;
+  @IsDateString() endsAt!: string;
+  @IsOptional() @IsBoolean() recursWeekly?: boolean;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) recurrenceEndsAt?: string;
+}
+
+export class UpdateDoctorAvailabilityDto extends CreateDoctorAvailabilityDto {}
+
+export class ClinicClosureRangeQueryDto extends AppointmentRangeQueryDto {}
+
+export class CreateClinicClosureDto {
+  @IsString() @MinLength(1) title!: string;
+  @IsEnum(ClinicClosureType) type!: ClinicClosureType;
   @IsDateString() startsAt!: string;
   @IsDateString() endsAt!: string;
 }

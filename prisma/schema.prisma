@@ -58,6 +58,11 @@ enum AppointmentType {
   OTHER
 }
 
+enum ClinicClosureType {
+  HOLIDAY
+  CLINIC_CLOSURE
+}
+
 enum RequirementStatus {
   NOT_SUBMITTED
   SUBMITTED
@@ -699,16 +704,32 @@ model PrescriptionItem {
 }
 
 model DoctorAvailability {
-  id        String   @id @default(uuid())
-  doctorId  String
-  doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  startsAt  DateTime
-  endsAt    DateTime
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String   @id @default(uuid())
+  doctorId        String
+  doctor          User     @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  startsAt        DateTime
+  endsAt          DateTime
+  recursWeekly    Boolean  @default(false)
+  recurrenceEndsAt DateTime?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@index([doctorId, startsAt])
+  @@index([doctorId, recursWeekly, isActive])
+}
+
+model ClinicClosure {
+  id        String            @id @default(uuid())
+  title     String
+  type      ClinicClosureType
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([startsAt, endsAt, isActive])
 }
 
 model Appointment {
