@@ -153,5 +153,6 @@ button, input, select { font: inherit; }
   #certificate-print section p { min-height: 0; margin-top: 1mm; padding-top: 0; padding-bottom: 0; }
   #certificate-print .certificate-signature { margin-top: 8mm; gap: 10mm; break-inside: avoid; }
   #certificate-print .certificate-acknowledgment { margin-top: 5mm; break-inside: avoid; }
+  #certificate-print .certificate-status { margin-top: 3mm; break-inside: avoid; }
   @page { size: A4 portrait; margin: 0; }
 }

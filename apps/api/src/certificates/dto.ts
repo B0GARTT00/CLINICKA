@@ -1,5 +1,6 @@
 import { CertificateType } from '@prisma/client';
-import { IsDateString, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsDateString, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 
 export class CreateCertificateDto {
   @IsString()
@@ -40,4 +41,13 @@ export class CreateCertificateDto {
   @IsOptional() @IsObject() patientAcknowledgment?: Record<string, unknown>;
   @IsOptional() @IsDateString() physicianSignedAt?: string;
   @IsOptional() @IsObject() formMetadata?: Record<string, unknown>;
+  @IsOptional() @IsString() correctsId?: string;
+}
+
+export class RevokeCertificateDto {
+  @ApiProperty({ description: 'Reason for revoking the certificate' })
+  @IsString()
+  @Matches(/\S/, { message: 'Revocation reason is required.' })
+  @MaxLength(191)
+  reason!: string;
 }

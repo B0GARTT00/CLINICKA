@@ -6,7 +6,7 @@ import { Permission } from '../auth/constants/permissions';
 import { UserRole } from '../auth/constants/roles';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { CreateCertificateDto } from './dto';
+import { CreateCertificateDto, RevokeCertificateDto } from './dto';
 import { CertificatesService } from './certificates.service';
 
 
@@ -50,6 +50,16 @@ export class CertificatesController {
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
   create(@Body() dto: CreateCertificateDto, @Req() request: AuthenticatedRequest) {
     return this.certificates.create(dto, request.user.id);
+  }
+
+  @Post(':id/revoke')
+  @Roles(...CLINICAL_ROLES)
+  @Permissions(Permission.CERTIFICATES_MANAGE)
+  @ApiOperation({ summary: 'Revoke an active certificate', description: 'Requires certificates.manage permission.' })
+  @ApiResponse({ status: 201, description: 'Certificate revoked and the patient notified when previously sent.' })
+  @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
+  revoke(@Param('id') id: string, @Body() dto: RevokeCertificateDto, @Req() request: AuthenticatedRequest) {
+    return this.certificates.revoke(id, dto.reason.trim(), request.user.id);
   }
 
   @Post(':id/send')

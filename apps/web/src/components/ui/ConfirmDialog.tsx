@@ -17,6 +17,7 @@ type ConfirmDialogProps = {
   maxWidth?: DialogProps['maxWidth'];
   allowCancelWhileLoading?: boolean;
   actionsClassName?: string;
+  confirmDisabled?: boolean;
 };
 
 export function ConfirmDialog({
@@ -33,6 +34,7 @@ export function ConfirmDialog({
   maxWidth = 'md',
   allowCancelWhileLoading = false,
   actionsClassName = 'flex items-center justify-end gap-2 px-6 py-4',
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   return (
     <Modal open={open} onClose={onClose} title={title} description={description} maxWidth={maxWidth}>
@@ -41,7 +43,7 @@ export function ConfirmDialog({
         <Button variant="secondary" onClick={onClose} disabled={isConfirmLoading && !allowCancelWhileLoading}>
           {cancelLabel}
         </Button>
-        <Button variant={variant === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={isConfirmLoading}>
+        <Button variant={variant === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={isConfirmLoading} disabled={confirmDisabled}>
           {confirmLabel}
         </Button>
       </div>

@@ -2,7 +2,7 @@ import { requestErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { hasDraftChanges, useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { dateRangeError, fieldError } from '../services/form-validation';
-import { Award, FilePlus2, Printer, Send } from 'lucide-react';
+import { Award, Ban, Download, FilePenLine, FilePlus2, Printer, Send } from 'lucide-react';
 import { useState } from 'react';
 import {
   Alert,
@@ -21,7 +21,9 @@ import { Modal } from '../components/ui/Modal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
-import { createCertificate, getCertificates, sendCertificate, type MedicalCertificate } from '../services/api';
+import { StatusChip } from '../components/ui/StatusChip';
+import { createCertificate, getCertificates, revokeCertificate, sendCertificate, type MedicalCertificate, type Patient } from '../services/api';
+import { certificateDisplayState, certificateExpiryLabel, downloadCertificatePdf } from './certificate-utils';
 
 const certificateTypes = [
   'MEDICAL_CLEARANCE',
@@ -96,9 +98,64 @@ const blank = {
   formMetadata: { formCode: 'MEDICAL-DENTAL-CERTIFICATE', sourceRevision: 'clinic reference', digitalRevision: '2026-10-04', specialty: 'MEDICAL' },
 };
 
+function toDateInput(value?: string | null) {
+  return value ? value.slice(0, 10) : '';
+}
+
+function toDateTimeLocal(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formFromCertificate(certificate: MedicalCertificate) {
+  return {
+    ...blank,
+    patientId: certificate.patient.id,
+    type: certificate.type,
+    purpose: certificate.purpose,
+    validUntil: toDateInput(certificate.validUntil),
+    findings: certificate.findings || '',
+    fitnessStatus: certificate.fitnessStatus || '',
+    recommendations: certificate.recommendations || '',
+    followUpAt: toDateInput(certificate.followUpAt),
+    referredTo: certificate.referredTo || '',
+    confinementType: certificate.confinementType || '',
+    confinementFrom: toDateInput(certificate.confinementFrom),
+    confinementUntil: toDateInput(certificate.confinementUntil),
+    physicianName: certificate.physicianName || '',
+    physicianLicenseNo: certificate.physicianLicenseNo || '',
+    physicianPtrNo: certificate.physicianPtrNo || '',
+    physicianContact: certificate.physicianContact || '',
+    remarks: certificate.remarks || '',
+    requiredImmunizations: certificate.requiredImmunizations || {},
+    lateMinutes: certificate.lateMinutes != null ? String(certificate.lateMinutes) : '',
+    lateReason: certificate.lateReason || '',
+    specialCare: certificate.specialCare || '',
+    healthCounselling: certificate.healthCounselling || {},
+    acknowledgmentName: certificate.patientAcknowledgment?.name || '',
+    acknowledgmentRelationship: certificate.patientAcknowledgment?.relationship || '',
+    acknowledged: Boolean(certificate.patientAcknowledgment?.acknowledged),
+    physicianSignedAt: toDateTimeLocal(certificate.physicianSignedAt),
+    formMetadata: {
+      ...blank.formMetadata,
+      ...(certificate.formMetadata || {}),
+      specialty: String(certificate.formMetadata?.specialty || 'MEDICAL'),
+    },
+  };
+}
+
 export function CertificatePrintView({ certificate }: { certificate: MedicalCertificate }) {
+  const state = certificateDisplayState(certificate);
   return (
     <div id="certificate-print" className="mx-auto max-w-[210mm] bg-white p-8 text-sm text-slate-900">
+      {state !== 'ACTIVE' && (
+        <p className="certificate-status mb-4 border border-rose-700 px-3 py-2 text-center text-sm font-bold uppercase tracking-wide text-rose-800">
+          {state === 'REVOKED' ? `Revoked${certificate.revokedReason ? `: ${certificate.revokedReason}` : ''}` : state === 'CORRECTED' ? 'Superseded by a correction' : 'Expired'}
+        </p>
+      )}
       <div className="certificate-header grid grid-cols-[72px_1fr_72px] items-center gap-4 border-b-2 border-emerald-800 pb-4 text-center">
         <img src="/BC_logo.png" alt="Brokenshire College seal" className="h-[68px] w-[68px] object-contain" />
         <div>
@@ -115,6 +172,24 @@ export function CertificatePrintView({ certificate }: { certificate: MedicalCert
         </span>
         <span>Date: {new Date(certificate.issuedAt).toLocaleDateString()}</span>
       </div>
+      <section className="certificate-parties mt-6 grid grid-cols-2 gap-6">
+        <div>
+          <h3 className="border-b border-slate-400 pb-1 font-bold">PATIENT</h3>
+          <p className="mt-2 font-semibold">{certificate.patient.firstName} {certificate.patient.lastName}</p>
+          <p>Patient No. {certificate.patient.patientNumber}</p>
+          {certificate.patient.type && <p>{certificate.patient.type.replaceAll('_', ' ')}</p>}
+          {certificate.patient.birthDate && <p>Birth date: {new Date(certificate.patient.birthDate).toLocaleDateString()}</p>}
+          {certificate.patient.sex && <p>Sex: {certificate.patient.sex}</p>}
+        </div>
+        <div>
+          <h3 className="border-b border-slate-400 pb-1 font-bold">ISSUER</h3>
+          <p className="mt-2 font-semibold">{certificate.physicianName || certificate.issuedBy?.displayName || 'Examining physician'}</p>
+          {certificate.issuedBy?.displayName && <p>Issued by {certificate.issuedBy.displayName}</p>}
+          {certificate.physicianLicenseNo && <p>License No. {certificate.physicianLicenseNo}</p>}
+          {certificate.physicianPtrNo && <p>PTR No. {certificate.physicianPtrNo}</p>}
+          {certificate.physicianContact && <p>Contact: {certificate.physicianContact}</p>}
+        </div>
+      </section>
       <p className="certificate-intro mt-8">
         This is to certify that I have examined{' '}
         <strong>
@@ -170,9 +245,9 @@ export function CertificatePrintView({ certificate }: { certificate: MedicalCert
       <div className="certificate-signature mt-16 grid grid-cols-2 gap-12">
         <div>
           <p>Purpose: {certificate.purpose}</p>
-          {certificate.validUntil && (
-            <p>Valid until: {new Date(certificate.validUntil).toLocaleDateString()}</p>
-          )}
+          <p>{certificateExpiryLabel(certificate)}</p>
+          <p>Status: {certificateDisplayState(certificate).replaceAll('_', ' ')}</p>
+          {certificate.corrects && <p>Corrects certificate issued {new Date(certificate.corrects.issuedAt).toLocaleDateString()}</p>}
         </div>
         <div className="border-t border-slate-500 pt-2">
           <p className="font-bold">
@@ -191,6 +266,30 @@ export function CertificatePrintView({ certificate }: { certificate: MedicalCert
   );
 }
 
+/** Download and print buttons shown under an open certificate preview. */
+export function CertificatePreviewActions({ certificate }: { certificate: MedicalCertificate }) {
+  const download = useMutation({ mutationFn: () => downloadCertificatePdf(certificate) });
+  return (
+    <div className="border-t border-medical-100 p-4 print:hidden">
+      {download.isError && (
+        <Alert severity="error" sx={{ mb: 1.5 }}>
+          Unable to create the PDF. Try again, or use Print and choose “Save as PDF”.
+        </Alert>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" loading={download.isPending} onClick={() => download.mutate()}>
+          <Download className="h-4 w-4" />
+          Download PDF
+        </Button>
+        <Button onClick={() => window.print()}>
+          <Printer className="h-4 w-4" />
+          Print certificate
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function CertificatesPage() {
   const queryClient = useQueryClient();
   const certificates = useQuery({ queryKey: ['certificates'], queryFn: getCertificates });
@@ -199,6 +298,10 @@ export function CertificatesPage() {
   const confinementError = dateRangeError(form.confinementFrom, form.confinementUntil, false);
   const [preview, setPreview] = useState<MedicalCertificate | null>(null);
   const [pendingSend, setPendingSend] = useState<MedicalCertificate | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<MedicalCertificate | null>(null);
+  const [revokeReason, setRevokeReason] = useState('');
+  const [correcting, setCorrecting] = useState<MedicalCertificate | null>(null);
+  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [templates, setTemplates] = useState({ purpose: '', findings: '', recommendations: '' });
   const create = useMutation({
     mutationFn: () => {
@@ -216,11 +319,14 @@ export function CertificatesPage() {
           : undefined,
         physicianSignedAt: form.physicianSignedAt ? new Date(form.physicianSignedAt).toISOString() : undefined,
         patientAcknowledgment: { acknowledged, name: acknowledgmentName, relationship: acknowledgmentRelationship, acknowledgedAt: acknowledged ? new Date().toISOString() : undefined },
+        correctsId: correcting?.id,
       });
     },
     onSuccess: (created) => {
       setForm(blank);
       setTemplates({ purpose: '', findings: '', recommendations: '' });
+      setCorrecting(null);
+      setSelectedPatient(null);
       setPreview(created);
       void queryClient.invalidateQueries({ queryKey: ['certificates'] });
       void queryClient.invalidateQueries({ queryKey: ['dentist-dashboard'] });
@@ -235,6 +341,31 @@ export function CertificatesPage() {
       setPendingSend(null);
     },
   });
+  const revoke = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => revokeCertificate(id, reason),
+    onSuccess: async (revoked) => {
+      await queryClient.invalidateQueries({ queryKey: ['certificates'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-certificates'] });
+      setPreview((current) => current?.id === revoked.id ? revoked : current);
+      setPendingRevoke(null);
+      setRevokeReason('');
+    },
+  });
+  const startCorrection = (certificate: MedicalCertificate) => {
+    setCorrecting(certificate);
+    setForm(formFromCertificate(certificate));
+    setSelectedPatient({
+      id: certificate.patient.id,
+      patientNumber: certificate.patient.patientNumber,
+      type: certificate.patient.type || 'STUDENT',
+      firstName: certificate.patient.firstName,
+      lastName: certificate.patient.lastName,
+      birthDate: certificate.patient.birthDate,
+      sex: certificate.patient.sex,
+    });
+    setTemplates({ purpose: '', findings: '', recommendations: '' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   if (certificates.isLoading) return <LoadingState label="Loading medical certificates..." />;
   if (certificates.isError) return <ErrorState error={certificates.error} message="Unable to load medical certificates." onRetry={() => void certificates.refetch()} retrying={certificates.isFetching} />;
   const createErrorMessage = requestErrorMessage(create.error, 'Unable to issue the certificate. Check the required information and try again.');
@@ -266,8 +397,8 @@ export function CertificatesPage() {
         }
       />
       <Card
-        title="Issue certificate"
-        description="Complete the clinical certificate after examining the patient."
+        title={correcting ? `Correct ${correcting.certificateNumber}` : 'Issue certificate'}
+        description={correcting ? 'Issue a replacement certificate. The original record stays in history as corrected.' : 'Complete the clinical certificate after examining the patient.'}
       >
         <Box
           component="form"
@@ -286,7 +417,9 @@ export function CertificatesPage() {
           >
             <PatientPicker
               value={form.patientId}
+              disabled={Boolean(correcting)}
               onChange={(patientId) => setForm({ ...form, patientId })}
+              onPatientChange={setSelectedPatient}
             />
             <FormField
               name="type"
@@ -315,6 +448,22 @@ export function CertificatesPage() {
             {field('purpose', 'Purpose (editable)')}
             {field('validUntil', 'Valid until', 'date')}
           </Box>
+          {selectedPatient && (
+            <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+              <Typography variant="overline" color="text.secondary">Patient preview</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>{selectedPatient.firstName} {selectedPatient.lastName}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {selectedPatient.patientNumber} · {selectedPatient.type.replaceAll('_', ' ')}
+                {selectedPatient.birthDate ? ` · Born ${new Date(selectedPatient.birthDate).toLocaleDateString()}` : ''}
+                {selectedPatient.sex ? ` · ${selectedPatient.sex}` : ''}
+              </Typography>
+            </Box>
+          )}
+          {correcting && (
+            <Alert severity="info">
+              Correcting {correcting.certificateNumber} for {correcting.patient.firstName} {correcting.patient.lastName}. The replacement must be sent to the patient separately if portal access is needed.
+            </Alert>
+          )}
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
             {field('lateMinutes', 'Late duration (minutes)', 'number')}
             {field('lateReason', 'Reason for lateness')}
@@ -464,19 +613,28 @@ export function CertificatesPage() {
               {createErrorMessage || 'Unable to issue the certificate. Review the required fields and try again.'}
             </Alert>
           )}
-          <Box>
+          <Box sx={{ display: 'flex', gap: 1 }}>
             <Button type="submit" loading={create.isPending} disabled={!form.patientId || !form.purpose.trim() || Boolean(confinementError)}>
               <FilePlus2 className="h-4 w-4" />
-              Issue certificate
+              {correcting ? 'Issue correction' : 'Issue certificate'}
             </Button>
+            {correcting && (
+              <Button type="button" variant="secondary" onClick={() => { setCorrecting(null); setForm(blank); setSelectedPatient(null); setTemplates({ purpose: '', findings: '', recommendations: '' }); }}>
+                Cancel correction
+              </Button>
+            )}
           </Box>
         </Box>
       </Card>
-      <Card title="Certificate history" description="Issued certificates and printable copies.">
+      <Card title="Certificate history" description="Issued certificates, status, expiration, and printable copies.">
         {send.isError && <Alert severity="error" sx={{ m: 2 }}>{requestErrorMessage(send.error, 'Unable to send the certificate to the patient.')}</Alert>}
+        {revoke.isError && <Alert severity="error" sx={{ m: 2 }}>{requestErrorMessage(revoke.error, 'Unable to revoke the certificate.')}</Alert>}
         {certificates.data?.length ? (
           <Box>
-            {certificates.data.map((certificate) => (
+            {certificates.data.map((certificate) => {
+              const state = certificateDisplayState(certificate);
+              const active = (certificate.status || 'ACTIVE') === 'ACTIVE';
+              return (
               <Box
                 sx={{
                   display: 'flex',
@@ -488,24 +646,32 @@ export function CertificatesPage() {
                   borderBottom: 1,
                   borderColor: 'divider',
                   '&:last-child': { borderBottom: 0 },
+                  flexWrap: 'wrap',
                 }}
                 key={certificate.id}
               >
                 <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                    {certificate.patient.firstName} {certificate.patient.lastName}
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                      {certificate.patient.firstName} {certificate.patient.lastName}
+                    </Typography>
+                    <StatusChip state={state} />
+                  </Box>
                   <Typography variant="caption" color="text.secondary">
                     {certificate.certificateNumber} · {certificate.type.replaceAll('_', ' ')} ·{' '}
-                    {certificate.fitnessStatus?.replaceAll('_', ' ') || certificate.purpose} · {certificate.sentAt ? `Sent ${new Date(certificate.sentAt).toLocaleString()}` : 'Not sent'}
+                    {certificate.fitnessStatus?.replaceAll('_', ' ') || certificate.purpose} · {certificateExpiryLabel(certificate)} · {certificate.sentAt ? `Sent ${new Date(certificate.sentAt).toLocaleString()}` : 'Not sent'}
+                    {certificate.issuedBy?.displayName ? ` · Issued by ${certificate.issuedBy.displayName}` : ''}
                   </Typography>
                 </Box>
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  {!certificate.sentAt && <Button disabled={send.isPending} onClick={() => setPendingSend(certificate)}><Send className="h-4 w-4" />Send to patient</Button>}
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  {active && !certificate.sentAt && <Button disabled={send.isPending} onClick={() => setPendingSend(certificate)}><Send className="h-4 w-4" />Send to patient</Button>}
+                  {active && <Button variant="secondary" onClick={() => startCorrection(certificate)}><FilePenLine className="h-4 w-4" />Correct</Button>}
+                  {active && <Button variant="danger" onClick={() => { setPendingRevoke(certificate); setRevokeReason(''); }}><Ban className="h-4 w-4" />Revoke</Button>}
                   <Button variant="secondary" onClick={() => setPreview(certificate)}><Printer className="h-4 w-4" />View / print</Button>
                 </Box>
               </Box>
-            ))}
+              );
+            })}
           </Box>
         ) : (
           <Typography sx={{ p: 2.5 }} variant="body2" color="text.secondary">
@@ -522,12 +688,7 @@ export function CertificatesPage() {
         {preview && (
           <>
             <CertificatePrintView certificate={preview} />
-            <div className="flex justify-end border-t border-medical-100 p-4 print:hidden">
-              <Button onClick={() => window.print()}>
-                <Printer className="h-4 w-4" />
-                Print certificate
-              </Button>
-            </div>
+            <CertificatePreviewActions certificate={preview} />
           </>
         )}
       </Modal>
@@ -541,6 +702,22 @@ export function CertificatesPage() {
         cancelLabel="Keep unsent"
         isConfirmLoading={send.isPending}
       />
+      <ConfirmDialog
+        open={Boolean(pendingRevoke)}
+        onClose={() => !revoke.isPending && setPendingRevoke(null)}
+        onConfirm={() => pendingRevoke && revokeReason.trim() && revoke.mutate({ id: pendingRevoke.id, reason: revokeReason.trim() })}
+        title="Revoke certificate?"
+        description={pendingRevoke ? `Revoking ${pendingRevoke.certificateNumber} keeps it in history and notifies the patient if it was already sent.` : undefined}
+        confirmLabel="Revoke certificate"
+        cancelLabel="Keep active"
+        variant="danger"
+        isConfirmLoading={revoke.isPending}
+        confirmDisabled={!revokeReason.trim()}
+      >
+        <Box sx={{ px: 3, pb: 1 }}>
+          <FormField name="revokeReason" fullWidth required size="small" label="Revocation reason" value={revokeReason} onChange={(event) => setRevokeReason(event.target.value)} />
+        </Box>
+      </ConfirmDialog>
     </Box>
   );
 }

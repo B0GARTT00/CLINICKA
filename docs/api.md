@@ -71,6 +71,7 @@ Except for health and the account-entry endpoints identified below, every endpoi
 | GET/POST | `/certificates`                   | List/issue medical certificates                          |
 | GET      | `/certificates/mine`              | List certificates owned by the authenticated patient     |
 | POST     | `/certificates/:id/send`          | Deliver an issued certificate to its patient portal       |
+| POST     | `/certificates/:id/revoke`        | Revoke an active certificate with a required reason       |
 | GET/POST | `/health-records/vaccinations`    | List/record external vaccination history                 |
 | GET/POST | `/health-records/screenings`      | List/record screenings                                   |
 

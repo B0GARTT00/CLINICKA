@@ -16,7 +16,7 @@ function patientMeta(patient: Patient) {
   return patient.studentProfile?.studentId || patient.employeeProfile?.employeeId || patient.email || patient.type.replace('_', ' ').toLowerCase();
 }
 
-export function PatientPicker({ value, onChange, disabled }: { value: string; onChange: (patientId: string) => void; disabled?: boolean }) {
+export function PatientPicker({ value, onChange, disabled, onPatientChange }: { value: string; onChange: (patientId: string) => void; disabled?: boolean; onPatientChange?: (patient: Patient | null) => void }) {
   const [inputValue, setInputValue] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -52,12 +52,14 @@ export function PatientPicker({ value, onChange, disabled }: { value: string; on
       if (reason === 'input' && selected && nextValue !== patientLabel(selected)) {
         setSelected(null);
         onChange('');
+        onPatientChange?.(null);
       }
     }}
     onChange={(_, patient) => {
       setSelected(patient);
       setInputValue(patient ? patientLabel(patient) : '');
       onChange(patient?.id || '');
+      onPatientChange?.(patient);
     }}
     renderOption={(props, patient) => <Box component="li" {...props} key={patient.id} sx={{ display: 'flex', gap: 1.25, py: 1.25 }}><UserRound size={18} color="#006a4e"/><Box><Typography variant="body2" sx={{ fontWeight: 700 }}>{patient.lastName}, {patient.firstName}</Typography><Typography variant="caption" color="text.secondary">{patient.patientNumber} · {patientMeta(patient)}</Typography></Box></Box>}
     renderInput={(params) => <TextField {...params} required label="Patient" placeholder="Search name or patient ID" size="small" error={patients.isError} slotProps={{ ...params.slotProps, input: { ...params.slotProps.input, endAdornment: <>{patients.isLoading ? <CircularProgress color="inherit" size={17}/> : null}{params.slotProps.input.endAdornment}</> } }} />}

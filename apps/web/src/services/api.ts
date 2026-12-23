@@ -750,7 +750,8 @@ export async function createDentalRecord(data: CreateDentalRecordInput) {
   return response.data;
 }
 
-export type MedicalCertificate = { id: string; certificateNumber: string; type: string; purpose: string; issuedAt: string; validUntil?: string | null; remarks?: string | null; findings?: string | null; fitnessStatus?: string | null; recommendations?: string | null; followUpAt?: string | null; referredTo?: string | null; confinementType?: string | null; confinementFrom?: string | null; confinementUntil?: string | null; physicianName?: string | null; physicianLicenseNo?: string | null; physicianPtrNo?: string | null; physicianContact?: string | null; requiredImmunizations?: Record<string, boolean> | null; lateMinutes?: number | null; lateReason?: string | null; specialCare?: string | null; healthCounselling?: Record<string, { provided: boolean; providerName?: string; date?: string; remarks?: string }> | null; patientAcknowledgment?: { acknowledged: boolean; name?: string; relationship?: string; acknowledgedAt?: string } | null; physicianSignedAt?: string | null; formMetadata?: Record<string, unknown> | null; sentAt?: string | null; sentById?: string | null; issuedBy?: { displayName: string } | null; patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'> };
+export type CertificateStatus = 'ACTIVE' | 'REVOKED' | 'CORRECTED';
+export type MedicalCertificate = { id: string; certificateNumber: string; type: string; purpose: string; issuedAt: string; validUntil?: string | null; remarks?: string | null; findings?: string | null; fitnessStatus?: string | null; recommendations?: string | null; followUpAt?: string | null; referredTo?: string | null; confinementType?: string | null; confinementFrom?: string | null; confinementUntil?: string | null; physicianName?: string | null; physicianLicenseNo?: string | null; physicianPtrNo?: string | null; physicianContact?: string | null; requiredImmunizations?: Record<string, boolean> | null; lateMinutes?: number | null; lateReason?: string | null; specialCare?: string | null; healthCounselling?: Record<string, { provided: boolean; providerName?: string; date?: string; remarks?: string }> | null; patientAcknowledgment?: { acknowledged: boolean; name?: string; relationship?: string; acknowledgedAt?: string } | null; physicianSignedAt?: string | null; formMetadata?: Record<string, unknown> | null; sentAt?: string | null; sentById?: string | null; status?: CertificateStatus | null; revokedAt?: string | null; revokedReason?: string | null; correctsId?: string | null; issuedBy?: { displayName: string } | null; revokedBy?: { displayName: string } | null; corrects?: { id: string; issuedAt: string } | null; correctedBy?: { id: string; issuedAt: string } | null; patient: Pick<Patient, 'id' | 'patientNumber' | 'firstName' | 'lastName' | 'type' | 'birthDate' | 'sex'> };
 
 export async function getCertificates() {
   const response = await api.get<MedicalCertificate[]>('/certificates');
@@ -762,13 +763,18 @@ export async function getMyCertificates() {
   return response.data;
 }
 
-export async function createCertificate(data: { patientId: string; type: string; purpose: string; validUntil?: string; remarks?: string; findings?: string; fitnessStatus?: string; recommendations?: string; followUpAt?: string; referredTo?: string; confinementType?: string; confinementFrom?: string; confinementUntil?: string; physicianName?: string; physicianLicenseNo?: string; physicianPtrNo?: string; physicianContact?: string; requiredImmunizations?: Record<string, boolean>; lateMinutes?: number; lateReason?: string; specialCare?: string; healthCounselling?: Record<string, unknown>; patientAcknowledgment?: Record<string, unknown>; physicianSignedAt?: string; formMetadata?: Record<string, unknown> }) {
+export async function createCertificate(data: { patientId: string; type: string; purpose: string; validUntil?: string; remarks?: string; findings?: string; fitnessStatus?: string; recommendations?: string; followUpAt?: string; referredTo?: string; confinementType?: string; confinementFrom?: string; confinementUntil?: string; physicianName?: string; physicianLicenseNo?: string; physicianPtrNo?: string; physicianContact?: string; requiredImmunizations?: Record<string, boolean>; lateMinutes?: number; lateReason?: string; specialCare?: string; healthCounselling?: Record<string, unknown>; patientAcknowledgment?: Record<string, unknown>; physicianSignedAt?: string; formMetadata?: Record<string, unknown>; correctsId?: string }) {
   const response = await api.post<MedicalCertificate>('/certificates', data);
   return response.data;
 }
 
 export async function sendCertificate(id: string) {
   const response = await api.post<MedicalCertificate>(`/certificates/${id}/send`);
+  return response.data;
+}
+
+export async function revokeCertificate(id: string, reason: string) {
+  const response = await api.post<MedicalCertificate>(`/certificates/${id}/revoke`, { reason });
   return response.data;
 }
 

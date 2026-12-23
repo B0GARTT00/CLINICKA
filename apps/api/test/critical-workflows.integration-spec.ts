@@ -102,6 +102,47 @@ describe('critical backend workflows (integration)', () => {
     expect(await prisma.appointment.count({ where: { patientId } })).toBe(1);
   });
 
+  it('issues, sends, corrects, and revokes certificates visible to the signed-in patient', async () => {
+    const url = '/api/v1/certificates';
+    const staff = bearer(nurseToken);
+    const patient = bearer(studentToken);
+    const payload = {
+      patientId,
+      type: 'MEDICAL_CLEARANCE',
+      purpose: 'Integration certificate',
+      validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    const mine = () => request(app.getHttpServer()).get(`${url}/mine`).set(patient).expect(200);
+    await request(app.getHttpServer()).post(url).set(patient).send(payload).expect(403);
+    const issued = (await request(app.getHttpServer()).post(url).set(staff).send(payload).expect(201)).body;
+    expect(issued).toEqual(expect.objectContaining({ status: 'ACTIVE', validUntil: payload.validUntil, sentAt: null }));
+    expect((await mine()).body).toHaveLength(0);
+
+    await request(app.getHttpServer()).post(`${url}/${issued.id}/send`).set(staff).expect(201);
+    expect((await mine()).body).toEqual([expect.objectContaining({
+      id: issued.id,
+      status: 'ACTIVE',
+      certificateNumber: issued.certificateNumber,
+      sentAt: expect.any(String),
+      issuedBy: expect.objectContaining({ displayName: 'Integration Nurse' }),
+    })]);
+
+    const replacement = (await request(app.getHttpServer()).post(url).set(staff)
+      .send({ ...payload, purpose: 'Corrected integration certificate', correctsId: issued.id }).expect(201)).body;
+    expect((await mine()).body).toEqual([expect.objectContaining({ id: issued.id, status: 'CORRECTED' })]);
+    await request(app.getHttpServer()).post(`${url}/${replacement.id}/send`).set(staff).expect(201);
+    await request(app.getHttpServer()).post(`${url}/${replacement.id}/revoke`).set(staff)
+      .send({ reason: 'Issued in error' }).expect(201);
+
+    const history = (await request(app.getHttpServer()).get(url).set(staff).expect(200)).body;
+    const expected = [
+      expect.objectContaining({ id: issued.id, status: 'CORRECTED' }),
+      expect.objectContaining({ id: replacement.id, status: 'REVOKED', revokedReason: 'Issued in error' }),
+    ];
+    expect(history).toEqual(expect.arrayContaining(expected));
+    expect((await mine()).body).toEqual(expect.arrayContaining(expected));
+  });
+
   it('creates a visit, assigns a queue number, and returns it in the queue', async () => {
     const created = await request(app.getHttpServer()).post('/api/v1/clinic-visits').set(bearer(nurseToken)).send({
       patientId,

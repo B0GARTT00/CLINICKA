@@ -3,7 +3,7 @@ import type { MedicineBatchState } from '../../services/api';
 
 type StateVariant = 'AVAILABLE' | 'EXPIRING_SOON' | 'EXPIRED' | 'DEPLETED' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'IN_CONSULTATION' | 'WAITING' | 'COMPLETED' | 'ARCHIVED' | 'ACTIVE' | 'MANUAL' | 'PUBLISHED' | 'DRAFT' | 'CLEARED' | 'REJECTED' | 'FOR_REVIEW' | 'INCOMPLETE' | 'PENDING' | 'APPROVED' | 'CONFIRMED' | 'CANCELLED' | 'NO_SHOW' | 'INACTIVE' | 'SUBMITTED' | 'RECORDED' | 'VERIFIED' | 'READ' | 'UNREAD' | 'default';
 
-const stateConfig: Record<StateVariant | 'CHECKED_IN' | 'ISSUED' | 'SENT' | 'OVERDUE' | 'SUSPENDED', { label: string; variant: ChipProps['color'] | 'default' }> = {
+const stateConfig: Record<StateVariant | 'CHECKED_IN' | 'ISSUED' | 'SENT' | 'OVERDUE' | 'SUSPENDED' | 'REVOKED' | 'CORRECTED', { label: string; variant: ChipProps['color'] | 'default' }> = {
   AVAILABLE: { label: 'Available', variant: 'success' },
   EXPIRING_SOON: { label: 'Expiring Soon', variant: 'warning' },
   EXPIRED: { label: 'Expired', variant: 'error' },
@@ -29,6 +29,8 @@ const stateConfig: Record<StateVariant | 'CHECKED_IN' | 'ISSUED' | 'SENT' | 'OVE
   CHECKED_IN: { label: 'Checked in', variant: 'info' },
   ISSUED: { label: 'Issued', variant: 'info' },
   SENT: { label: 'Sent', variant: 'success' },
+  REVOKED: { label: 'Revoked', variant: 'error' },
+  CORRECTED: { label: 'Corrected', variant: 'warning' },
   OVERDUE: { label: 'Overdue', variant: 'error' },
   CANCELLED: { label: 'Cancelled', variant: 'error' },
   NO_SHOW: { label: 'No Show', variant: 'error' },

@@ -107,6 +107,12 @@ enum CertificateType {
   OTHER
 }
 
+enum CertificateStatus {
+  ACTIVE
+  REVOKED
+  CORRECTED
+}
+
 enum SemesterTerm {
   FIRST
   SECOND
@@ -208,6 +214,9 @@ enum AuditAction {
   MEDICINE_DISPENSED
   EMERGENCY_CASE_CREATED
   MEDICAL_CERTIFICATE_ISSUED
+  MEDICAL_CERTIFICATE_SENT
+  MEDICAL_CERTIFICATE_REVOKED
+  MEDICAL_CERTIFICATE_CORRECTED
   VACCINATION_RECORDED
   HEALTH_SCREENING_RECORDED
   VISIT_CREATED
@@ -264,6 +273,7 @@ model User {
   screeningsPerformed        HealthScreening[]
   dispensations              MedicineDispensation[]
   certificatesIssued         MedicalCertificate[]
+  certificatesRevoked        MedicalCertificate[]    @relation("CertificatesRevokedBy")
   documentsCreated           Document[]
   announcementsCreated       Announcement[]
   inventoryTransactions      InventoryTransaction[]
@@ -1056,12 +1066,21 @@ model MedicalCertificate {
   formMetadata          Json?
   sentAt                DateTime?
   sentById              String?
+  status                CertificateStatus @default(ACTIVE)
+  revokedAt             DateTime?
+  revokedById           String?
+  revokedBy             User?             @relation("CertificatesRevokedBy", fields: [revokedById], references: [id])
+  revokedReason         String?
+  correctsId            String?           @unique
+  corrects              MedicalCertificate? @relation("CertificateCorrection", fields: [correctsId], references: [id])
+  correctedBy           MedicalCertificate? @relation("CertificateCorrection")
   documentId            String?         @unique
   document              Document?       @relation(fields: [documentId], references: [id])
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
   @@index([patientId, sentAt])
+  @@index([status])
 }
 
 model Document {
