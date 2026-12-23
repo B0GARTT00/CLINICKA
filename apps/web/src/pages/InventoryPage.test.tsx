@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { InventoryPage } from './InventoryPage';
 import { adjustMedicineStock, getInventoryReconciliation, getMedicines, reconcileMedicineStock, type Medicine } from '../services/api';
@@ -22,7 +22,7 @@ const medicine: Medicine = { id: 'med-1', name: 'Test medicine', dosageForm: 'Ta
 function renderPage() {
   vi.mocked(getMedicines).mockResolvedValue([medicine]);
   vi.mocked(getInventoryReconciliation).mockResolvedValue([{ batchId: 'batch-1', batchNumber: 'ACTIVE-1', medicineId: 'med-1', medicine: 'Test medicine', quantity: 8, ledgerQuantity: 7, difference: 1 }]);
-  render(<MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InventoryPage /></QueryClientProvider></MemoryRouter>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={createMemoryRouter([{ path: '/', element: <InventoryPage /> }])} /></QueryClientProvider>);
 }
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); roles = ['CLINIC_NURSE']; });

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { AuditAction, InventoryTransactionType, NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdjustStockDto, CreateMedicineDto, InventoryTransactionQueryDto, ReconcileStockDto, StockInDto, UpdateMedicineInventoryDto } from './dto';
+import { DuplicateRecordException } from '../common/filters/duplicate-record.exception';
 
 const EXPIRING_SOON_DAYS = 30;
 
@@ -29,9 +30,17 @@ export class InventoryService {
   }
 
   async createMedicine(dto: CreateMedicineDto, actorId: string) {
-    const medicine = await this.prisma.medicine.create({ data: { ...dto, category: dto.category?.trim() || null } });
-    await this.audit(actorId, AuditAction.MEDICINE_CREATED, medicine.id);
-    return medicine;
+    const identity = { name: dto.name.trim(), dosageForm: dto.dosageForm.trim(), unit: dto.unit.trim() };
+    if (!identity.name || !identity.dosageForm || !identity.unit) throw new BadRequestException('Medicine name, dosage form and unit are required.');
+    return this.prisma.$transaction(async (tx) => {
+      const brand = dto.brand?.trim() || null;
+      const genericName = dto.genericName?.trim() || null;
+      const existing = await tx.medicine.findFirst({ where: { ...identity, deletedAt: null, AND: [brand ? { brand } : { OR: [{ brand: null }, { brand: '' }] }, genericName ? { genericName } : { OR: [{ genericName: null }, { genericName: '' }] }] } });
+      if (existing) throw new DuplicateRecordException('A medicine with the same name, dosage form, unit, brand and generic name already exists. Use its existing inventory record.');
+      const medicine = await tx.medicine.create({ data: { ...dto, ...identity, brand, genericName, category: dto.category?.trim() || null } });
+      await tx.auditLog.create({ data: { actorId, action: AuditAction.MEDICINE_CREATED, entity: 'Medicine', entityId: medicine.id } });
+      return medicine;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async updateMedicine(id: string, dto: UpdateMedicineInventoryDto, actorId: string) {

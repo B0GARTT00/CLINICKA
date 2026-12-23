@@ -10,6 +10,8 @@ import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusChip } from '../components/ui/StatusChip';
 import { useAuth } from '../hooks/useAuth';
+import { confirmDiscard, hasDraftChanges, useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { dateRangeError, fieldError, requireValid } from '../services/form-validation';
 import {
   archiveAnnouncement, createAnnouncement, getAcademicCatalog, getAnnouncementHistory, getAnnouncements,
   publishAnnouncement, setAnnouncementRead, updateAnnouncement, type Announcement,
@@ -32,6 +34,11 @@ export function AnnouncementsPage() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<Announcement | null>(null);
+  const [baseline, setBaseline] = useState(emptyForm);
+  const dirty = hasDraftChanges(form, baseline);
+  useUnsavedChanges(dirty);
+  const expirationError = dateRangeError(form.scheduledAt, form.expiresAt) ?? (form.expiresAt && Date.parse(form.expiresAt + '+08:00') <= Date.now() ? 'Expiration must be in the future.' : undefined);
+  const scheduleError = !editing?.publishedAt && form.scheduledAt && Date.parse(form.scheduledAt + '+08:00') <= Date.now() ? 'Publication must be scheduled in the future.' : undefined;
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const announcements = useQuery({
@@ -51,6 +58,7 @@ export function AnnouncementsPage() {
   ]);
   const save = useMutation({
     mutationFn: () => {
+      requireValid(scheduleError ?? expirationError);
       const data = {
         title: form.title.trim(), body: form.body.trim(), audience: form.audience,
         departmentId: form.departmentId || null, programId: form.programId || null,
@@ -63,6 +71,7 @@ export function AnnouncementsPage() {
       setFeedback(editing ? 'Announcement updated.' : form.scheduledAt ? 'Announcement scheduled.' : 'Announcement draft saved.');
       setEditing(null);
       setForm(emptyForm);
+      setBaseline(emptyForm);
       await refresh();
     },
   });
@@ -76,19 +85,22 @@ export function AnnouncementsPage() {
       if (request.kind === 'publish') setFeedback('Announcement published and sent to the selected users.');
       if (request.kind === 'archive') {
         setFeedback('Announcement archived.');
-        if (editing?.id === request.id) { setEditing(null); setForm(emptyForm); }
+        if (editing?.id === request.id) { setEditing(null); setForm(emptyForm); setBaseline(emptyForm); }
       }
       await refresh();
     },
   });
 
   function edit(item: Announcement) {
+    if (!confirmDiscard(dirty)) return;
     setEditing(item);
-    setForm({
+    const next = {
       title: item.title, body: item.body, audience: item.audience,
       departmentId: item.departmentId ?? '', programId: item.programId ?? '',
       scheduledAt: clinicInput(item.scheduledAt), expiresAt: clinicInput(item.expiresAt),
-    });
+    };
+    setForm(next);
+    setBaseline(next);
     save.reset();
   }
 
@@ -104,10 +116,10 @@ export function AnnouncementsPage() {
     {manage && <Card title={editing ? 'Edit announcement' : 'Create announcement'}>
       <Box component="form" sx={{ display: 'grid', gap: 2, p: 2.5 }} onSubmit={(event) => {
         event.preventDefault();
-        if (!save.isPending && form.title.trim() && form.body.trim()) save.mutate();
+        if (!save.isPending && form.title.trim() && form.body.trim() && !expirationError && !scheduleError) save.mutate();
       }}>
-        <FormField required label="Title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-        <FormField required multiline minRows={4} label="Message" value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} />
+        <FormField required label="Title" value={form.title} error={fieldError(save.error, 'title')} onChange={(event) => { save.reset(); setForm({ ...form, title: event.target.value }); }} />
+        <FormField required multiline minRows={4} label="Message" value={form.body} error={fieldError(save.error, 'body')} onChange={(event) => { save.reset(); setForm({ ...form, body: event.target.value }); }} />
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: 'repeat(3, minmax(0, 1fr))' } }}>
           <FormField select label="Audience" disabled={targetingLocked} value={form.audience} onChange={(event) => {
             const audience = event.target.value;
@@ -133,22 +145,22 @@ export function AnnouncementsPage() {
           <Box sx={{ display: 'grid', gap: 0.5 }}>
             <Typography component="label" htmlFor="announcement-publish-at" variant="body2">Publish at (Philippine time)</Typography>
             <FormField id="announcement-publish-at" type="datetime-local" label="Publish at (Philippine time)" hideLabel
-              disabled={targetingLocked} value={form.scheduledAt} slotProps={{ htmlInput: { step: 1 } }}
+              disabled={targetingLocked} value={form.scheduledAt} error={scheduleError ?? fieldError(save.error, 'scheduledAt')} slotProps={{ htmlInput: { step: 1 } }}
               onChange={(event) => setForm({ ...form, scheduledAt: event.target.value })} />
           </Box>
           <Box sx={{ display: 'grid', gap: 0.5 }}>
             <Typography component="label" htmlFor="announcement-expires-at" variant="body2">Expires at (Philippine time)</Typography>
             <FormField id="announcement-expires-at" type="datetime-local" label="Expires at (Philippine time)" hideLabel
-              value={form.expiresAt} slotProps={{ htmlInput: { step: 1 } }}
+              value={form.expiresAt} error={expirationError ?? fieldError(save.error, 'expiresAt')} slotProps={{ htmlInput: { step: 1 } }}
               onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} />
           </Box>
         </Box>
         {save.isError && <Alert severity="error">{errorMessage(save.error, 'Unable to save the announcement.')}</Alert>}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-          <Button type="submit" loading={save.isPending}>
+          <Button type="submit" loading={save.isPending} disabled={Boolean(expirationError || scheduleError)}>
             {editing ? 'Save changes' : form.scheduledAt ? 'Schedule publication' : 'Save draft'}
           </Button>
-          {editing && <Button variant="secondary" onClick={() => { setEditing(null); setForm(emptyForm); save.reset(); }}>Cancel edit</Button>}
+          {editing && <Button variant="secondary" onClick={() => { if (confirmDiscard(dirty)) { setEditing(null); setForm(emptyForm); setBaseline(emptyForm); save.reset(); } }}>Cancel edit</Button>}
         </Box>
       </Box>
     </Card>}

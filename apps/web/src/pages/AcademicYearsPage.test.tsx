@@ -11,6 +11,7 @@ import {
   createSemester,
 } from '../services/api';
 import { AcademicYearsPage } from './AcademicYearsPage';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 
 vi.mock('../services/api', () => ({
   getAcademicYears: vi.fn().mockResolvedValue([
@@ -55,7 +56,7 @@ afterEach(cleanup);
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}><AcademicYearsPage /></QueryClientProvider>);
+  return render(<QueryClientProvider client={queryClient}><RouterProvider router={createMemoryRouter([{ path: '/', element: <AcademicYearsPage /> }])} /></QueryClientProvider>);
 }
 
 describe('AcademicYearsPage period management', () => {

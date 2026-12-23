@@ -1,9 +1,10 @@
 import { InventoryTransactionType } from '@prisma/client';
-import { IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateMedicineDto {
   @IsString()
+  @Matches(/\S/, { message: 'Medicine name is required.' })
   name!: string;
 
   @IsOptional()
@@ -18,9 +19,11 @@ export class CreateMedicineDto {
   category?: string | null;
 
   @IsString()
+  @Matches(/\S/, { message: 'Dosage form is required.' })
   dosageForm!: string;
 
   @IsString()
+  @Matches(/\S/, { message: 'Unit is required.' })
   unit!: string;
 
   @IsInt()
@@ -33,9 +36,10 @@ export class StockInDto {
   medicineId!: string;
 
   @IsString()
+  @Matches(/\S/, { message: 'Batch number is required.' })
   batchNumber!: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   expiresAt!: string;
 
   @IsInt()

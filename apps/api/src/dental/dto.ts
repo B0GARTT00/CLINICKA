@@ -3,7 +3,7 @@ import { IsBoolean, IsDateString, IsInt, IsObject, IsOptional, IsString, Min } f
 
 export class CreateDentalRecordDto {
   @IsString() patientId!: string;
-  @IsDateString() examinedAt!: string;
+  @IsDateString({ strict: true }) examinedAt!: string;
   @IsOptional() @IsString() courseYearSection?: string;
   @IsOptional() @IsObject() toothChart?: Record<string, string>;
   @IsOptional() @IsString() plaqueLevel?: string;
@@ -20,8 +20,8 @@ export class CreateDentalRecordDto {
   @IsOptional() @IsString() recommendation?: string;
   @IsOptional() @IsString() remarks?: string;
   @IsOptional() @IsString() dentistName?: string;
-  @IsOptional() @IsDateString() waiverDueAt?: string;
-  @IsOptional() @IsDateString() waiverSignedAt?: string;
+  @IsOptional() @IsDateString({ strict: true }) waiverDueAt?: string;
+  @IsOptional() @IsDateString({ strict: true }) waiverSignedAt?: string;
   @IsOptional() @IsString() waiverSignedBy?: string;
   @IsOptional() @IsObject() formMetadata?: Record<string, unknown>;
 }

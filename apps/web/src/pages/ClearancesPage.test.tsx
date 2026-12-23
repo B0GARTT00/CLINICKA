@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { requestClearance } from '../services/api';
 import { ClearancesPage } from './ClearancesPage';
 
@@ -31,7 +31,7 @@ vi.mock('../services/api', () => ({
 
 describe('ClearancesPage self-service workflow', () => {
   it('lets a linked patient submit a clearance request without choosing another patient', async () => {
-    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ClearancesPage /></QueryClientProvider></MemoryRouter>);
+    render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={createMemoryRouter([{ path: '/', element: <ClearancesPage /> }])} /></QueryClientProvider>);
     const user = userEvent.setup();
 
     expect(await screen.findByText('Request medical clearance')).toBeInTheDocument();

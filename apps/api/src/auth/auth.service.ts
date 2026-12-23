@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, RefreshToken, User, UserRole, Role, AuditAction, PatientType } from '@prisma/client';
 import argon2 from 'argon2';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateClinicianInvitationDto, LoginDto, RedeemClinicianTicketDto, SignupDto } from './dto';
 import { RegisterDto } from './dto/register.dto';
@@ -23,6 +23,7 @@ type JwtPayload = {
   roles: string[];
   patientId?: string | null;
   temporaryExpiresAt?: string | null;
+  credentialVersion?: string;
 };
 
 @Injectable()
@@ -430,7 +431,8 @@ export class AuthService {
       include: { roles: { include: { role: true } } },
     }) as AuthUser | null;
 
-    if (!user || user.status !== 'ACTIVE') throw new UnauthorizedException('Invalid refresh token.');
+    if (!user || user.deletedAt || user.status !== 'ACTIVE' || (user.isTemporary && (!user.temporaryExpiresAt || user.temporaryExpiresAt <= new Date()))) throw new UnauthorizedException('Invalid refresh token.');
+    if (payload.credentialVersion && payload.credentialVersion !== createHmac('sha256', this.secrets.accessSecret).update(user.passwordHash).digest('hex')) throw new UnauthorizedException('Your password has changed. Sign in again.');
 
     await this.prisma.refreshToken.update({
       where: { id: storedToken.id },
@@ -502,7 +504,7 @@ export class AuthService {
 
   private async createSession(user: AuthUser) {
     const roles = user.roles.map((entry) => entry.role.name);
-    const payload: JwtPayload = { sub: user.id, email: user.email, roles, patientId: user.patientId, temporaryExpiresAt: user.temporaryExpiresAt?.toISOString() };
+    const payload: JwtPayload = { sub: user.id, email: user.email, roles, patientId: user.patientId, temporaryExpiresAt: user.temporaryExpiresAt?.toISOString(), credentialVersion: createHmac('sha256', this.secrets.accessSecret).update(user.passwordHash).digest('hex') };
     // Access and refresh tokens are signed with independent secrets, so a
     // captured refresh token cannot be presented as an access token.
     const accessToken = await this.jwt.signAsync(payload, {

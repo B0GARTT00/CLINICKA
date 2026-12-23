@@ -1,4 +1,4 @@
-import { IsDateString, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Min } from 'class-validator';
 
 export class CreateVaccinationDto {
   @IsString()
@@ -46,12 +46,14 @@ export class CreateScreeningDto {
   patientId!: string;
 
   @IsString()
+  @Matches(/\S/, { message: 'Screening type is required.' })
   screeningType!: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   screenedAt!: string;
 
   @IsString()
+  @Matches(/\S/, { message: 'Result is required.' })
   result!: string;
 
   @IsOptional()

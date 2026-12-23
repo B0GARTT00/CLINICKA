@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppointmentsPage } from './AppointmentsPage';
 import { createAppointment, getDoctorAvailability, getAppointmentDoctors, createDoctorSchedule, getTodayAppointments } from '../services/api';
@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 function renderPage() {
-  render(<MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><AppointmentsPage /></QueryClientProvider></MemoryRouter>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><RouterProvider router={createMemoryRouter([{ path: '/', element: <AppointmentsPage /> }])} /></QueryClientProvider>);
 }
 async function selectDoctor(user: ReturnType<typeof userEvent.setup>, name = 'Doctor One') {
   await user.click(await screen.findByLabelText(/^Doctor/));

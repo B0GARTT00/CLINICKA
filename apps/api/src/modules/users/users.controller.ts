@@ -8,6 +8,9 @@ import {
   Body,
   Query,
   Req,
+  DefaultValuePipe,
+  ParseIntPipe,
+  BadRequestException,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -35,6 +38,7 @@ import { UpdateUserDto } from './dto/update-users.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
 import { QueryUsersDto } from './dto/query-users.dto';
 import { CreateClinicianTicketDto } from './dto/clinician-ticket.dto';
+import { ResetUserPasswordDto } from './dto/reset-user-password.dto';
 
 
 /**
@@ -103,6 +107,21 @@ export class UsersController {
   @ApiNotFoundResponse({ description: 'User not found.' })
   findOne(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.users.findOne(id, req.user.id, req.ip, req.get?.('user-agent'));
+  }
+
+  @Get(':id/activity')
+  @Roles(UserRole.ADMINISTRATOR)
+  @Permissions(Permission.USERS_MANAGE)
+  activity(@Param('id') id: string, @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number) {
+    if (page < 1 || page > 100000) throw new BadRequestException('Invalid activity page.');
+    return this.users.activity(id, page);
+  }
+
+  @Post(':id/password-reset')
+  @Roles(UserRole.ADMINISTRATOR)
+  @Permissions(Permission.USERS_MANAGE)
+  resetPassword(@Param('id') id: string, @Body() dto: ResetUserPasswordDto, @Req() req: AuthenticatedRequest) {
+    return this.users.resetPassword(id, dto.password, req.user.id, req.ip, req.get?.('user-agent'));
   }
 
   @Post()

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAnnouncement, getAnnouncements, publishAnnouncement, setAnnouncementRead } from '../services/api';
 import { AnnouncementsPage } from './AnnouncementsPage';
@@ -18,11 +18,9 @@ vi.mock('../services/api', () => ({
 
 function renderPage() {
   return render(
-    <MemoryRouter>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-        <AnnouncementsPage />
-      </QueryClientProvider>
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <RouterProvider router={createMemoryRouter([{ path: '/', element: <AnnouncementsPage /> }])} />
+    </QueryClientProvider>,
   );
 }
 

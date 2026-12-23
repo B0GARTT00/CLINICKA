@@ -1,8 +1,9 @@
 import { RequirementStatus } from '@prisma/client';
-import { IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 
 export class CreateRequirementDto {
   @IsString()
+  @Matches(/\S/, { message: 'Requirement name is required.' })
   name!: string;
 
   @IsOptional()
@@ -10,6 +11,7 @@ export class CreateRequirementDto {
   description?: string;
 
   @IsString()
+  @IsIn(['ALL', 'STUDENT', 'COLLEGE', 'FACULTY', 'STAFF', 'FACULTY_STAFF'])
   applicableTo!: string;
 
   @IsOptional() @IsArray() @IsString({ each: true }) departmentIds?: string[];
@@ -24,20 +26,20 @@ export class CreateRequirementDto {
   semesterId?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   deadline?: string;
 }
 
 export class UpdateRequirementDto {
-  @IsOptional() @IsString() name?: string;
+  @IsOptional() @IsString() @Matches(/\S/, { message: 'Requirement name is required.' }) name?: string;
   @IsOptional() @IsString() description?: string;
-  @IsOptional() @IsString() applicableTo?: string;
+  @IsOptional() @IsString() @IsIn(['ALL', 'STUDENT', 'COLLEGE', 'FACULTY', 'STAFF', 'FACULTY_STAFF']) applicableTo?: string;
   @IsOptional() @IsArray() @IsString({ each: true }) departmentIds?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) programIds?: string[];
   @IsOptional() @IsArray() @IsInt({ each: true }) @Min(1, { each: true }) yearLevels?: number[];
   @IsOptional() @IsString() academicYearId?: string;
   @IsOptional() @IsString() semesterId?: string | null;
-  @IsOptional() @IsDateString() deadline?: string | null;
+  @IsOptional() @IsDateString({ strict: true }) deadline?: string | null;
 }
 
 export class CreateSubmissionDto {

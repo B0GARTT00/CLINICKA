@@ -75,6 +75,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const details = status < 500 && Array.isArray(validation)
       ? validation.filter((item): item is string => typeof item === 'string').map(redactString)
       : undefined;
+    const fieldErrors = status === 400 && payload && typeof payload === 'object' && 'fieldErrors' in payload && payload.fieldErrors && typeof payload.fieldErrors === 'object'
+      ? Object.fromEntries(Object.entries(payload.fieldErrors).filter(([, messages]) => Array.isArray(messages)).map(([field, messages]) => [field, (messages as unknown[]).filter((message): message is string => typeof message === 'string').map(redactString)]))
+      : undefined;
 
     // Preserve the structured error code from `cause` (e.g. EMAIL_NOT_VERIFIED,
     // ACCOUNT_DISABLED) so clients can distinguish error types without parsing
@@ -90,6 +93,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       code: infrastructure?.code ?? causeCode ?? httpErrorCodes[status] ?? (status >= 500 ? 'SERVER_ERROR' : 'REQUEST_FAILED'),
       message,
       ...(details?.length ? { details } : {}),
+      ...(fieldErrors ? { fieldErrors } : {}),
       timestamp: new Date().toISOString(),
       path: safeRequestPath(request),
     };

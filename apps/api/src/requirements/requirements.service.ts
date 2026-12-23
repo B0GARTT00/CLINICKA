@@ -42,12 +42,13 @@ export class RequirementsService {
       yearLevels: dto.yearLevels ?? (current.yearLevels as number[] | null) ?? undefined,
     };
     const normalized = await this.validatePeriodAndDeadline(merged);
-    const requirement = await this.prisma.healthRequirement.update({ where: { id }, data: normalized });
+    const requirement = await this.prisma.healthRequirement.update({ where: { id }, data: { ...normalized, semesterId: normalized.semesterId ?? null, deadline: normalized.deadline ?? null } });
     await this.audit(actorId, AuditAction.UPDATE, requirement.id);
     return requirement;
   }
 
   private async validatePeriodAndDeadline(dto: CreateRequirementDto) {
+    if (!dto.name.trim()) throw new BadRequestException('Requirement name is required.');
     const academicYear = await this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId } });
     if (!academicYear) throw new NotFoundException('Academic year not found.');
 
@@ -68,6 +69,7 @@ export class RequirementsService {
 
     return {
       ...dto,
+      name: dto.name.trim(),
       deadline,
       departmentIds: dto.departmentIds as Prisma.InputJsonValue | undefined,
       programIds: dto.programIds as Prisma.InputJsonValue | undefined,

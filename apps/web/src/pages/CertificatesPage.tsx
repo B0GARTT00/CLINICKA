@@ -1,5 +1,7 @@
 import { requestErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { hasDraftChanges, useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { dateRangeError, fieldError } from '../services/form-validation';
 import { Award, FilePlus2, Printer, Send } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -193,6 +195,8 @@ export function CertificatesPage() {
   const queryClient = useQueryClient();
   const certificates = useQuery({ queryKey: ['certificates'], queryFn: getCertificates });
   const [form, setForm] = useState(blank);
+  useUnsavedChanges(hasDraftChanges(form, blank));
+  const confinementError = dateRangeError(form.confinementFrom, form.confinementUntil, false);
   const [preview, setPreview] = useState<MedicalCertificate | null>(null);
   const [pendingSend, setPendingSend] = useState<MedicalCertificate | null>(null);
   const [templates, setTemplates] = useState({ purpose: '', findings: '', recommendations: '' });
@@ -241,6 +245,8 @@ export function CertificatesPage() {
       size="small"
       type={type}
       label={label}
+      error={(key === 'confinementUntil' ? confinementError : undefined) ?? fieldError(create.error, String(key))}
+      min={key === 'lateMinutes' ? 0 : undefined}
       value={String(form[key] || '')}
       onChange={(event) => setForm({ ...form, [key]: event.target.value })}
       shrinkLabel={type === 'date'}
@@ -268,7 +274,7 @@ export function CertificatesPage() {
           sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: 2.5 }}
           onSubmit={(event) => {
             event.preventDefault();
-            if (form.patientId) create.mutate();
+            if (form.patientId && form.purpose.trim() && !confinementError && !create.isPending) create.mutate();
           }}
         >
           <Box
@@ -459,7 +465,7 @@ export function CertificatesPage() {
             </Alert>
           )}
           <Box>
-            <Button type="submit" loading={create.isPending} disabled={!form.patientId}>
+            <Button type="submit" loading={create.isPending} disabled={!form.patientId || !form.purpose.trim() || Boolean(confinementError)}>
               <FilePlus2 className="h-4 w-4" />
               Issue certificate
             </Button>

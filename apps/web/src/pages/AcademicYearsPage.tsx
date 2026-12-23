@@ -7,7 +7,9 @@ import { Badge } from '../components/ui/Badge';
 import { StatusChip } from '../components/ui/StatusChip';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { ErrorState, LoadingState } from '../components/ui/States';
+import { ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
+import { dateRangeError, fieldError } from '../services/form-validation';
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import {
@@ -68,12 +70,17 @@ export function AcademicYearsPage() {
   const archiveYear = useMutation({ mutationFn: archiveAcademicYear, onSuccess: refresh });
   const archiveTerm = useMutation({ mutationFn: archiveSemester, onSuccess: refresh });
   const selectedYear = years.data?.find((year) => year.id === semesterForm.academicYearId);
+  const yearError = dateRangeError(yearForm.startsAt, yearForm.endsAt);
+  const termError = dateRangeError(semesterForm.startsAt, semesterForm.endsAt) ?? (selectedYear && ((semesterForm.startsAt && semesterForm.startsAt < selectedYear.startsAt.slice(0, 10)) || (semesterForm.endsAt && semesterForm.endsAt > selectedYear.endsAt.slice(0, 10))) ? 'Semester dates must fit within the selected academic year.' : undefined);
+  useUnsavedChanges(Boolean(yearForm.label || yearForm.startsAt || yearForm.endsAt || semesterForm.academicYearId || semesterForm.label || semesterForm.startsAt || semesterForm.endsAt || semesterForm.term !== 'FIRST'));
 
   if (years.isLoading) return <LoadingState label="Loading academic years..." />;
   if (years.isError) return <ErrorState error={years.error} message="Unable to load academic years." onRetry={() => void years.refetch()} retrying={years.isFetching} />;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <MutationFeedback open={createYear.isSuccess} message="Academic year created." onClose={() => createYear.reset()} />
+      <MutationFeedback open={createTerm.isSuccess} message="Semester created." onClose={() => createTerm.reset()} />
       <PageHeader
         eyebrow="Administration"
         title="Academic years"
@@ -97,13 +104,13 @@ export function AcademicYearsPage() {
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            createYear.mutate();
+            if (!yearError && yearForm.label.trim() && !createYear.isPending) createYear.mutate();
           }}
         >
           <FormField required fullWidth size="small" label="Label" value={yearForm.label} onChange={(event) => setYearForm({ ...yearForm, label: event.target.value })} placeholder="2027-2028" />
           <FormField required fullWidth size="small" label="Starts" type="date" value={yearForm.startsAt} onChange={(event) => setYearForm({ ...yearForm, startsAt: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <FormField required fullWidth size="small" label="Ends" type="date" value={yearForm.endsAt} onChange={(event) => setYearForm({ ...yearForm, endsAt: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <Button type="submit" loading={createYear.isPending} disabled={!yearForm.label.trim() || !yearForm.startsAt || !yearForm.endsAt}>
+          <FormField required fullWidth size="small" label="Ends" type="date" value={yearForm.endsAt} error={yearError ?? fieldError(createYear.error, 'endsAt')} onChange={(event) => setYearForm({ ...yearForm, endsAt: event.target.value })} />
+          <Button type="submit" loading={createYear.isPending} disabled={!yearForm.label.trim() || !yearForm.startsAt || !yearForm.endsAt || Boolean(yearError)}>
             <Plus className="h-4 w-4" />
             Add year
           </Button>
@@ -122,7 +129,7 @@ export function AcademicYearsPage() {
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            createTerm.mutate();
+            if (!termError && semesterForm.label.trim() && !createTerm.isPending) createTerm.mutate();
           }}
         >
           <FormField select required label="Academic year" value={semesterForm.academicYearId} onChange={(event) => setSemesterForm({ ...semesterForm, academicYearId: event.target.value })}>
@@ -135,8 +142,8 @@ export function AcademicYearsPage() {
           </FormField>
           <FormField required label="Label" value={semesterForm.label} onChange={(event) => setSemesterForm({ ...semesterForm, label: event.target.value })} placeholder="First Semester" />
           <FormField required label="Starts" type="date" value={semesterForm.startsAt} onChange={(event) => setSemesterForm({ ...semesterForm, startsAt: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <FormField required label="Ends" type="date" value={semesterForm.endsAt} onChange={(event) => setSemesterForm({ ...semesterForm, endsAt: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <Button type="submit" loading={createTerm.isPending} disabled={!semesterForm.academicYearId || !semesterForm.label.trim() || !semesterForm.startsAt || !semesterForm.endsAt}>
+          <FormField required label="Ends" type="date" value={semesterForm.endsAt} error={termError ?? fieldError(createTerm.error, 'endsAt')} min={semesterForm.startsAt || selectedYear?.startsAt.slice(0, 10)} max={selectedYear?.endsAt.slice(0, 10)} onChange={(event) => setSemesterForm({ ...semesterForm, endsAt: event.target.value })} />
+          <Button type="submit" loading={createTerm.isPending} disabled={!semesterForm.academicYearId || !semesterForm.label.trim() || !semesterForm.startsAt || !semesterForm.endsAt || Boolean(termError)}>
             <Plus className="h-4 w-4" />
             Add semester
           </Button>

@@ -1,5 +1,5 @@
 import { CertificateType } from '@prisma/client';
-import { IsDateString, IsEnum, IsInt, IsObject, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsObject, IsOptional, IsString, Matches, Min } from 'class-validator';
 
 export class CreateCertificateDto {
   @IsString()
@@ -9,10 +9,11 @@ export class CreateCertificateDto {
   type!: CertificateType;
 
   @IsString()
+  @Matches(/\S/, { message: 'Certificate purpose is required.' })
   purpose!: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   validUntil?: string;
 
   @IsOptional()
@@ -22,11 +23,11 @@ export class CreateCertificateDto {
   @IsOptional() @IsString() findings?: string;
   @IsOptional() @IsString() fitnessStatus?: string;
   @IsOptional() @IsString() recommendations?: string;
-  @IsOptional() @IsDateString() followUpAt?: string;
+  @IsOptional() @IsDateString({ strict: true }) followUpAt?: string;
   @IsOptional() @IsString() referredTo?: string;
   @IsOptional() @IsString() confinementType?: string;
-  @IsOptional() @IsDateString() confinementFrom?: string;
-  @IsOptional() @IsDateString() confinementUntil?: string;
+  @IsOptional() @IsDateString({ strict: true }) confinementFrom?: string;
+  @IsOptional() @IsDateString({ strict: true }) confinementUntil?: string;
   @IsOptional() @IsString() physicianName?: string;
   @IsOptional() @IsString() physicianLicenseNo?: string;
   @IsOptional() @IsString() physicianPtrNo?: string;

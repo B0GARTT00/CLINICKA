@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsEnum, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { UserRole } from '../../../auth/constants/roles';
 
@@ -17,6 +17,7 @@ export class CreateUserDto {
   })
   @IsString()
   @MinLength(8)
+  @MaxLength(128)
   password!: string;
 
   @ApiProperty({
@@ -24,6 +25,7 @@ export class CreateUserDto {
     example: 'Jane Doe',
   })
   @IsString()
+  @Matches(/\S/, { message: 'Full name is required.' })
   displayName!: string;
 
   @ApiProperty({

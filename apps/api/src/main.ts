@@ -7,6 +7,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ACCESS_TOKEN_SCHEME } from './auth/constants/api-security';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { validationException } from './common/filters/validation-exception';
 import { RequestLoggerMiddleware } from './common/middleware/request-logger.middleware';
 import { applyAuthorizationToDocument } from './common/swagger/apply-authorization';
 
@@ -37,6 +38,8 @@ async function bootstrap() {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      validationError: { target: false, value: false },
+      exceptionFactory: validationException,
     }),
   );
 

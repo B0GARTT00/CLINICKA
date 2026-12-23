@@ -14,6 +14,8 @@ import { Modal } from '../components/ui/Modal';
 import { DataTable } from '../components/ui/DataTable';
 import { EmptyState, ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
 import { requestErrorMessage } from '../services/request-errors';
+import { confirmDiscard, hasDraftChanges, useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { clinicToday, fieldError } from '../services/form-validation';
 import {
   adjustMedicineStock, createMedicine, getInventoryReconciliation, getMedicines,
   reconcileMedicineStock, stockInMedicine, updateMedicineInventory,
@@ -32,6 +34,8 @@ function StockChangeDialog({ target, onClose, onSaved }: { target: StockDialog; 
   const [type, setType] = useState<StockAdjustmentType>('ADJUSTMENT');
   const [amount, setAmount] = useState(target.kind === 'reconcile' ? String(target.row.quantity) : '');
   const [reason, setReason] = useState('');
+  const dirty = Boolean(reason || type !== 'ADJUSTMENT' || amount !== (target.kind === 'reconcile' ? String(target.row.quantity) : ''));
+  const close = () => { if (!save.isPending && confirmDiscard(dirty)) onClose(); };
   const batchId = target.kind === 'adjust' ? target.batch.id : target.row.batchId;
   const current = target.kind === 'adjust' ? target.batch.quantity : target.row.quantity;
   const name = target.kind === 'adjust' ? target.medicine.name : target.row.medicine;
@@ -50,7 +54,7 @@ function StockChangeDialog({ target, onClose, onSaved }: { target: StockDialog; 
       }),
     onSuccess: () => onSaved(target.kind === 'adjust' ? 'Stock adjustment recorded.' : 'Physical count reconciled.'),
   });
-  return <Modal open onClose={() => { if (!save.isPending) onClose(); }} title={target.kind === 'adjust' ? 'Adjust batch stock' : 'Reconcile physical stock'}
+  return <Modal open onClose={close} title={target.kind === 'adjust' ? 'Adjust batch stock' : 'Reconcile physical stock'}
     description={`${name} · Batch ${batchNumber}`} maxWidth="sm">
     <Box component="form" sx={{ display: 'grid', gap: 2 }} onSubmit={(event: FormEvent) => { event.preventDefault(); if (valid && !save.isPending) save.mutate(); }}>
       <Typography variant="body2">Recorded stock: {current}
@@ -61,15 +65,16 @@ function StockChangeDialog({ target, onClose, onSaved }: { target: StockDialog; 
         <MenuItem value="LOST">Lost stock</MenuItem>
         <MenuItem value="EXPIRED" disabled={!expired}>Expired stock disposal</MenuItem>
       </TextField>}
-      <TextField required type="number" label={target.kind === 'reconcile' ? 'Physical count' : type === 'ADJUSTMENT' ? 'Quantity change (+/-)' : 'Quantity to remove'}
+      <FormField required type="number" label={target.kind === 'reconcile' ? 'Physical count' : type === 'ADJUSTMENT' ? 'Quantity change (+/-)' : 'Quantity to remove'}
         value={amount} onChange={(event) => setAmount(event.target.value)} slotProps={{ htmlInput: { step: 1, ...(target.kind === 'reconcile' || type !== 'ADJUSTMENT' ? { min: target.kind === 'reconcile' ? 0 : 1 } : {}) } }}
+        error={amount && (!whole(amount) || newQuantity < 0 || (expired && newQuantity > current)) ? 'Enter a whole quantity that leaves valid stock.' : undefined}
         helperText={target.kind === 'reconcile' ? 'Count all remaining units, including any expired units still held for disposal.' : 'Use a negative change to reduce stock. Removal types subtract a positive number.'} />
       {whole(amount) && <Alert severity={newQuantity < 0 ? 'error' : 'info'}>Resulting stock: {newQuantity}
         {target.kind === 'reconcile' && ` · Ledger adjustment: ${entered - target.row.ledgerQuantity}`}</Alert>}
-      <TextField label="Reason" required multiline minRows={2} value={reason} onChange={(event) => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 160 } }} />
+      <FormField label="Reason" required multiline minRows={2} value={reason} onChange={(event) => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 160 } }} error={fieldError(save.error, 'reason')} />
       {save.isError && <Alert severity="error">{requestErrorMessage(save.error, 'Unable to update this batch. Reopen the dialog to refresh the stock.')}</Alert>}
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-        <Button variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
+        <Button variant="secondary" onClick={close} disabled={save.isPending}>Cancel</Button>
         <Button type="submit" loading={save.isPending} disabled={!valid}>{target.kind === 'reconcile' ? 'Confirm reconciliation' : 'Record adjustment'}</Button>
       </Box>
     </Box>
@@ -94,6 +99,9 @@ export function InventoryPage() {
   const [status, setStatus] = useState('');
   const [batchStatus, setBatchStatus] = useState('');
   const [discrepanciesOnly, setDiscrepanciesOnly] = useState(false);
+  const expiryError = stockForm.expiresAt && stockForm.expiresAt <= clinicToday() ? 'Expiration date must be in the future.' : undefined;
+  const editDirty = Boolean(edit && (editCategory !== (edit.category ?? '') || editThreshold !== String(edit.reorderLevel)));
+  useUnsavedChanges(hasDraftChanges(medicineForm, emptyMedicine) || hasDraftChanges(stockForm, emptyStock) || editDirty || Boolean(target));
   const refresh = async () => {
     await Promise.all(['medicines', 'inventory-transactions', 'inventory-reconciliation', 'nurse-dashboard', 'dashboard-inventory', 'reports-summary', 'notifications']
       .map(key => queryClient.invalidateQueries({ queryKey: [key] })));
@@ -136,11 +144,11 @@ export function InventoryPage() {
 
     {canManage && <div className="grid gap-5 xl:grid-cols-2">
       <Card title="Add medicine" description="Create a medicine catalogue record.">
-        <form onSubmit={(event) => { event.preventDefault(); if (medicineForm.name.trim() && whole(medicineForm.reorderLevel) && Number(medicineForm.reorderLevel) >= 0) create.mutate(); }} className="grid gap-3 p-5 sm:grid-cols-2">
+        <form onSubmit={(event) => { event.preventDefault(); if (medicineForm.name.trim() && medicineForm.dosageForm.trim() && medicineForm.unit.trim() && whole(medicineForm.reorderLevel) && Number(medicineForm.reorderLevel) >= 0 && !create.isPending) create.mutate(); }} className="grid gap-3 p-5 sm:grid-cols-2">
           {([
             ['name', 'Medicine name', true], ['genericName', 'Generic name', false], ['brand', 'Brand', false],
             ['category', 'Category', false], ['dosageForm', 'Dosage form', true], ['unit', 'Unit', true],
-          ] as const).map(([key, label, required]) => <FormField key={key} label={label} required={required} value={medicineForm[key]}
+          ] as const).map(([key, label, required]) => <FormField key={key} label={label} required={required} value={medicineForm[key]} error={fieldError(create.error, key)}
             onChange={(event) => setMedicineForm({ ...medicineForm, [key]: event.target.value })} />)}
           <FormField label="Reorder level" required type="number" value={medicineForm.reorderLevel} onChange={(event) => setMedicineForm({ ...medicineForm, reorderLevel: event.target.value })}
             slotProps={{ htmlInput: { min: 0, step: 1 } }} />
@@ -149,15 +157,15 @@ export function InventoryPage() {
         </form>
       </Card>
       <Card title="Stock in batch" description="Receive stock and record its supplier, expiration, and movement.">
-        <form onSubmit={(event) => { event.preventDefault(); if (stockForm.medicineId && stockForm.batchNumber.trim() && stockForm.expiresAt && whole(stockForm.quantity) && Number(stockForm.quantity) > 0) stockIn.mutate(); }} className="grid gap-3 p-5 sm:grid-cols-2">
+        <form onSubmit={(event) => { event.preventDefault(); if (stockForm.medicineId && stockForm.batchNumber.trim() && stockForm.expiresAt && !expiryError && whole(stockForm.quantity) && Number(stockForm.quantity) > 0 && !stockIn.isPending) stockIn.mutate(); }} className="grid gap-3 p-5 sm:grid-cols-2">
           <FormField select required label="Medicine" value={stockForm.medicineId} onChange={(event) => setStockForm({ ...stockForm, medicineId: event.target.value })}>
             {catalogue.map(item => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}
           </FormField>
           <FormField label="Batch number" required value={stockForm.batchNumber} onChange={(event) => setStockForm({ ...stockForm, batchNumber: event.target.value })} />
-          <FormField label="Expiration date" type="date" required shrinkLabel value={stockForm.expiresAt} onChange={(event) => setStockForm({ ...stockForm, expiresAt: event.target.value })} />
+          <FormField label="Expiration date" type="date" required shrinkLabel value={stockForm.expiresAt} error={expiryError ?? fieldError(stockIn.error, 'expiresAt')} onChange={(event) => setStockForm({ ...stockForm, expiresAt: event.target.value })} />
           <FormField label="Quantity" type="number" required value={stockForm.quantity} onChange={(event) => setStockForm({ ...stockForm, quantity: event.target.value })} slotProps={{ htmlInput: { min: 1, step: 1 } }} />
           <FormField label="Supplier (optional)" value={stockForm.supplier} onChange={(event) => setStockForm({ ...stockForm, supplier: event.target.value })} />
-          <Button type="submit" loading={stockIn.isPending}>Stock in</Button>
+          <Button type="submit" loading={stockIn.isPending} disabled={Boolean(expiryError)}>Stock in</Button>
           {stockIn.isError && <Alert severity="error" sx={{ gridColumn: '1 / -1' }}>{requestErrorMessage(stockIn.error, 'Unable to receive this batch.')}</Alert>}
         </form>
       </Card>
@@ -213,14 +221,14 @@ export function InventoryPage() {
         ]} /> : <EmptyState inline title={discrepanciesOnly ? 'No stock ledger discrepancies found.' : 'No batches available for reconciliation.'} />}
     </Card>
 
-    {edit && <Modal open onClose={() => { if (!update.isPending) setEdit(null); }} title={`Inventory settings · ${edit.name}`} maxWidth="sm">
+    {edit && <Modal open onClose={() => { if (!update.isPending && confirmDiscard(editDirty)) setEdit(null); }} title={`Inventory settings · ${edit.name}`} maxWidth="sm">
       <Box component="form" sx={{ display: 'grid', gap: 2 }} onSubmit={(event) => {
         event.preventDefault(); if (whole(editThreshold) && Number(editThreshold) >= 0) update.mutate();
       }}>
         <FormField label="Category" value={editCategory} onChange={(event) => setEditCategory(event.target.value)} />
         <FormField label="Reorder level" required type="number" value={editThreshold} onChange={(event) => setEditThreshold(event.target.value)} slotProps={{ htmlInput: { min: 0, step: 1 } }} />
         {update.isError && <Alert severity="error">{requestErrorMessage(update.error, 'Unable to update inventory settings.')}</Alert>}
-        <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}><Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button><Button type="submit" loading={update.isPending}>Save settings</Button></Box>
+        <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}><Button variant="secondary" disabled={update.isPending} onClick={() => { if (confirmDiscard(editDirty)) setEdit(null); }}>Cancel</Button><Button type="submit" loading={update.isPending}>Save settings</Button></Box>
       </Box>
     </Modal>}
     {target && <StockChangeDialog target={target} onClose={() => setTarget(null)} onSaved={(message) => { setTarget(null); setFeedback(message); void refresh(); }} />}

@@ -4,9 +4,10 @@ import { Type } from 'class-transformer';
 
 export class CreateAppointmentDto {
   @IsString()
+  @Matches(/\S/, { message: 'Patient is required.' })
   patientId!: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   scheduledAt!: string;
 
   @IsOptional()
@@ -16,6 +17,7 @@ export class CreateAppointmentDto {
   durationMins?: number;
 
   @IsString()
+  @Matches(/\S/, { message: 'Purpose is required.' })
   purpose!: string;
 
   @IsOptional()
@@ -42,7 +44,7 @@ export class UpdateAppointmentStatusDto {
 
 export class RescheduleAppointmentDto {
   @IsOptional() @IsString() @MinLength(1) assignedToId?: string;
-  @IsDateString()
+  @IsDateString({ strict: true })
   scheduledAt!: string;
 
   @IsOptional()

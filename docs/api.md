@@ -31,6 +31,8 @@ Except for health and the account-entry endpoints identified below, every endpoi
 | PATCH  | `/users/:id`                             | Update user                              |
 | DELETE | `/users/:id`                             | Deactivate user                          |
 | POST   | `/users/:id/roles`                       | Assign roles                             |
+| GET    | `/users/:id/activity?page=1`             | Review paginated account activity        |
+| POST   | `/users/:id/password-reset`              | Set a new password and revoke refresh sessions |
 | GET    | `/patients/me`                           | Patient profile linked to caller         |
 | PUT    | `/patients/me/health-record`             | Complete the caller's health-history form |
 | GET    | `/patients`                              | Filtered patient registry                |

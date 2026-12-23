@@ -25,6 +25,10 @@ export class CertificatesService {
   }
 
   async create(dto: CreateCertificateDto, issuerId: string) {
+    if (!dto.purpose.trim()) throw new BadRequestException('Certificate purpose is required.');
+    if (dto.confinementFrom && dto.confinementUntil && new Date(dto.confinementUntil) < new Date(dto.confinementFrom)) {
+      throw new BadRequestException('Confinement end cannot be before its start.');
+    }
     const patient = await this.prisma.patient.findFirst({ where: { OR: [{ id: dto.patientId }, { patientNumber: dto.patientId }], deletedAt: null } });
     if (!patient) throw new NotFoundException('Active patient not found.');
     const certificate = await this.prisma.$transaction(async (transaction) => {

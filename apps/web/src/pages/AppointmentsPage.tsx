@@ -1,5 +1,7 @@
 import { requestErrorMessage as getErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { fieldError } from '../services/form-validation';
 import { CalendarDays, Check, ExternalLink, Plus, UserX, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -50,6 +52,7 @@ export function AppointmentsPage() {
   const [checkInRedirectError, setCheckInRedirectError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancellationReason, setCancellationReason] = useState('');
+  useUnsavedChanges(Boolean(form.patientId || form.assignedToId || form.purpose || form.durationMins !== '30' || cancellationReason));
   const appointments = useQuery({ queryKey: ['appointments', 'today'], queryFn: getTodayAppointments, refetchInterval: 30_000 });
   const doctors = useQuery({ queryKey: ['appointment-doctors'], queryFn: getAppointmentDoctors });
   const duration = Number(form.durationMins);
@@ -155,7 +158,7 @@ export function AppointmentsPage() {
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!form.patientId || !validSlot || !form.assignedToId || !validDuration || create.isPending) return;
+            if (!form.patientId || !validSlot || !form.assignedToId || !validDuration || !form.purpose.trim() || create.isPending) return;
             create.mutate();
           }}
         >
@@ -177,6 +180,7 @@ export function AppointmentsPage() {
             required
             size="small"
             label="Purpose"
+            error={fieldError(create.error, 'purpose')}
             value={form.purpose}
             onChange={(event) => setForm({ ...form, purpose: event.target.value })}
             placeholder="Medical consultation"
@@ -186,11 +190,12 @@ export function AppointmentsPage() {
             size="small"
             type="number"
             label="Minutes"
+            error={form.durationMins && !validDuration ? 'Enter a whole number from 10 to 240.' : fieldError(create.error, 'durationMins')}
             value={form.durationMins}
             onChange={(event) => setForm({ ...form, durationMins: event.target.value, date: '', scheduledAt: '' })}
             slotProps={{ htmlInput: { min: '10', max: '240' } }}
           />
-          <Button type="submit" disabled={!form.patientId || !validSlot || !form.purpose.trim() || create.isPending}>
+          <Button type="submit" loading={create.isPending} disabled={!form.patientId || !validSlot || !validDuration || !form.purpose.trim()}>
             <Plus className="h-4 w-4" />
             Schedule
           </Button>

@@ -9,7 +9,9 @@ import { PatientPicker } from '../components/PatientPicker';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
+import { hasDraftChanges, useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { clinicToday, dateRangeError, fieldError } from '../services/form-validation';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { createDentalRecord, getDentalRecords } from '../services/api';
@@ -39,6 +41,9 @@ export function DentalRecordsPage() {
   const [form, setForm] = useState(emptyForm);
   const [toothNumber, setToothNumber] = useState('');
   const [toothCondition, setToothCondition] = useState('');
+  useUnsavedChanges(hasDraftChanges(form, emptyForm) || Boolean(toothNumber || toothCondition));
+  const dateError = form.examinedAt > clinicToday() ? 'Examination date cannot be in the future.' : undefined;
+  const waiverError = form.recommendation === 'SIGNED_WAIVER' ? dateRangeError(form.waiverSignedAt, form.waiverDueAt, false) : undefined;
   const save = useMutation({
     mutationFn: () => createDentalRecord({
       ...form,
@@ -50,6 +55,7 @@ export function DentalRecordsPage() {
     }),
     onSuccess: () => {
       setForm(emptyForm);
+      setToothNumber(''); setToothCondition('');
       void queryClient.invalidateQueries({ queryKey: ['dental-records'] });
       void queryClient.invalidateQueries({ queryKey: ['dentist-dashboard'] });
     },
@@ -58,12 +64,13 @@ export function DentalRecordsPage() {
   if (records.isError) return <ErrorState error={records.error} message="Unable to load dental records." onRetry={() => void records.refetch()} retrying={records.isFetching} />;
   const toggle = (key: keyof typeof form) => (_event: unknown, checked: boolean) => setForm({ ...form, [key]: checked });
   return <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+    <MutationFeedback open={save.isSuccess} message="Dental record saved." onClose={() => save.reset()} />
     <PageHeader eyebrow="Health records" title="Dental records" description="Record odontogram findings, treatment needs, oral condition, clearance, and waivers." action={<Badge variant="neutral"><Stethoscope size={14} />{records.data?.length ?? 0} records</Badge>} />
     <Card title="New dental examination" description="Digital counterpart of the Dental Patient Record.">
-      <Box component="form" sx={{ p: 2.5, display: 'grid', gap: 2 }} onSubmit={(event) => { event.preventDefault(); if (form.patientId && form.examinedAt) save.mutate(); }}>
+      <Box component="form" sx={{ p: 2.5, display: 'grid', gap: 2 }} onSubmit={(event) => { event.preventDefault(); if (form.patientId && form.examinedAt && !dateError && !waiverError && !save.isPending) save.mutate(); }}>
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '2fr 1fr 1fr' } }}>
           <PatientPicker value={form.patientId} onChange={(patientId) => setForm({ ...form, patientId })} />
-          <FormField required size="small" type="date" shrinkLabel label="Examination date" value={form.examinedAt} onChange={(e) => setForm({ ...form, examinedAt: e.target.value })} />
+          <FormField required size="small" type="date" shrinkLabel label="Examination date" value={form.examinedAt} max={clinicToday()} error={dateError ?? fieldError(save.error, 'examinedAt')} onChange={(e) => setForm({ ...form, examinedAt: e.target.value })} />
           <FormField size="small" label="Course / year / section" value={form.courseYearSection} onChange={(e) => setForm({ ...form, courseYearSection: e.target.value })} />
         </Box>
 
@@ -87,8 +94,8 @@ export function DentalRecordsPage() {
           <FormField select size="small" label="Calculus / plaque deposit" value={form.plaqueLevel} onChange={(e) => setForm({ ...form, plaqueLevel: e.target.value })}><MenuItem value="">Not recorded</MenuItem><MenuItem value="MILD">Mild</MenuItem><MenuItem value="MODERATE">Moderate</MenuItem><MenuItem value="SEVERE">Severe</MenuItem></FormField>
           <FormField select size="small" label="Dental examination result" value={form.oralCondition} onChange={(e) => setForm({ ...form, oralCondition: e.target.value })}><MenuItem value="">Not recorded</MenuItem><MenuItem value="GOOD">Good oral condition</MenuItem><MenuItem value="FAIR">Fair oral condition</MenuItem><MenuItem value="POOR">Poor oral condition</MenuItem></FormField>
           <FormField select size="small" label="Recommendation" value={form.recommendation} onChange={(e) => setForm({ ...form, recommendation: e.target.value })}><MenuItem value="">Not recorded</MenuItem><MenuItem value="CLEARED_FOR_ENROLLMENT">Cleared for enrollment</MenuItem><MenuItem value="DEFERRED_PENDING_TREATMENT">Deferred until treated</MenuItem><MenuItem value="SIGNED_WAIVER">With signed waiver</MenuItem></FormField>
-          <FormField size="small" type="number" label="Teeth needing filling" value={form.fillingCount} onChange={(e) => setForm({ ...form, fillingCount: e.target.value })} />
-          <FormField size="small" type="number" label="Teeth needing extraction" value={form.extractionCount} onChange={(e) => setForm({ ...form, extractionCount: e.target.value })} />
+          <FormField size="small" type="number" min={0} step={1} label="Teeth needing filling" value={form.fillingCount} error={fieldError(save.error, 'fillingCount')} onChange={(e) => setForm({ ...form, fillingCount: e.target.value })} />
+          <FormField size="small" type="number" min={0} step={1} label="Teeth needing extraction" value={form.extractionCount} error={fieldError(save.error, 'extractionCount')} onChange={(e) => setForm({ ...form, extractionCount: e.target.value })} />
           <FormField size="small" label="School dentist" value={form.dentistName} onChange={(e) => setForm({ ...form, dentistName: e.target.value })} />
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
@@ -102,7 +109,8 @@ export function DentalRecordsPage() {
         </Box>
         <FormField multiline minRows={2} label="Remarks / treatment details" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
         {form.recommendation === 'SIGNED_WAIVER' && <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' } }}><FormField size="small" label="Waiver signed by" value={form.waiverSignedBy} onChange={(e) => setForm({ ...form, waiverSignedBy: e.target.value })} /><FormField size="small" type="date" shrinkLabel label="Waiver signed date" value={form.waiverSignedAt} onChange={(e) => setForm({ ...form, waiverSignedAt: e.target.value })} /><FormField size="small" type="date" shrinkLabel label="Treatment promised by" value={form.waiverDueAt} onChange={(e) => setForm({ ...form, waiverDueAt: e.target.value })} /></Box>}
-        <Box><Button disabled={!form.patientId || !form.examinedAt || save.isPending}><Plus className="h-4 w-4" />Save dental record</Button></Box>
+        {waiverError && <Alert severity="warning">{waiverError}</Alert>}
+        <Box><Button type="submit" loading={save.isPending} disabled={!form.patientId || !form.examinedAt || Boolean(dateError || waiverError)}><Plus className="h-4 w-4" />Save dental record</Button></Box>
         {save.isError && <Alert severity="error">{requestErrorMessage(save.error, 'Unable to save this dental record. Review the required fields.')}</Alert>}
       </Box>
     </Card>

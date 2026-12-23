@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateDentalRecordDto } from './dto';
@@ -82,6 +82,9 @@ export class DentalService {
   }
 
   async create(dto: CreateDentalRecordDto, actorId: string) {
+    if (dto.waiverSignedAt && dto.waiverDueAt && new Date(dto.waiverDueAt) < new Date(dto.waiverSignedAt)) {
+      throw new BadRequestException('Treatment due date cannot be before the waiver signing date.');
+    }
     const patient = await this.prisma.patient.findFirst({
       where: { OR: [{ id: dto.patientId }, { patientNumber: dto.patientId }], deletedAt: null },
     });

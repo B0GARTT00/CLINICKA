@@ -28,6 +28,8 @@ describe('UsersService', () => {
         {
           provide: PrismaService,
           useValue: {
+            $transaction: jest.fn((callback) => callback(prisma)),
+            refreshToken: { updateMany: jest.fn() },
             user: {
               findMany: jest.fn(),
               findUnique: jest.fn(),
@@ -45,7 +47,10 @@ describe('UsersService', () => {
             },
             auditLog: {
               create: jest.fn(),
+              findMany: jest.fn(),
+              count: jest.fn(),
             },
+            notification: { create: jest.fn() },
           } as unknown as PrismaService,
         },
       ],
@@ -53,6 +58,7 @@ describe('UsersService', () => {
 
     service = moduleRef.get(UsersService);
     prisma = moduleRef.get(PrismaService) as unknown as jest.Mocked<PrismaService>;
+    (prisma.user.count as jest.Mock).mockResolvedValue(1);
   });
 
   afterEach(() => {
@@ -81,8 +87,9 @@ describe('UsersService', () => {
           where: expect.objectContaining({
             deletedAt: null,
             OR: [
-              { email: { contains: 'Test', mode: 'insensitive' } },
-              { displayName: { contains: 'Test', mode: 'insensitive' } },
+              { email: { contains: 'Test' } },
+              { displayName: { contains: 'Test' } },
+              { patient: { patientNumber: { contains: 'Test' } } },
             ],
           }),
         }),
@@ -235,6 +242,18 @@ describe('UsersService', () => {
   });
 
   describe('softDelete', () => {
+    it('blocks deleting the last active administrator', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+      (prisma.user.count as jest.Mock).mockResolvedValue(0);
+      await expect(service.softDelete('user-1', 'actor-1')).rejects.toThrow('At least one active administrator');
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('blocks self-deactivation', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+      await expect(service.update('user-1', { status: 'INACTIVE' }, 'user-1')).rejects.toThrow('You cannot remove your own administrator access');
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
     it('should soft delete a user', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser as any);
       (prisma.user.update as jest.Mock).mockResolvedValue({ ...mockUser, deletedAt: new Date(), status: 'INACTIVE' } as any);
@@ -267,6 +286,19 @@ describe('UsersService', () => {
   });
 
   describe('assignRole', () => {
+    it('blocks demoting the last active administrator', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(mockUser);
+      (prisma.role.findUnique as jest.Mock).mockResolvedValueOnce({ id: 'role-2', name: UserRole.CLINIC_NURSE });
+      (prisma.user.count as jest.Mock).mockResolvedValue(0);
+      await expect(service.assignRole('user-1', UserRole.CLINIC_NURSE, 'actor-1')).rejects.toThrow('At least one active administrator');
+      expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
+    });
+    it('blocks self-demotion', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(mockUser);
+      (prisma.role.findUnique as jest.Mock).mockResolvedValueOnce({ id: 'role-2', name: UserRole.CLINIC_NURSE });
+      await expect(service.assignRole('user-1', UserRole.CLINIC_NURSE, 'user-1')).rejects.toThrow('You cannot remove your own administrator access');
+      expect(prisma.userRole.deleteMany).not.toHaveBeenCalled();
+    });
     it('should assign a role to user', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(mockUser as any);
       (prisma.role.findUnique as jest.Mock).mockResolvedValueOnce({ id: 'role-2', name: UserRole.CLINIC_NURSE, description: 'Nurse' } as any);
@@ -319,5 +351,23 @@ describe('UsersService', () => {
         }),
       );
     });
+  });
+
+  it('resets passwords, revokes refresh tokens, and records the administrator action', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+    await service.resetPassword('user-1', 'NewPassword123', 'actor-1');
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { passwordHash: expect.stringMatching(/^\$argon2/), passwordResetTokenHash: null, passwordResetExpiresAt: null } });
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({ where: { userId: 'user-1', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'PASSWORD_RESET', actorId: 'actor-1', entityId: 'user-1' }) }));
+  });
+
+  it('returns account activity with safe transition details', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+    (prisma.auditLog.findMany as jest.Mock).mockResolvedValue([{ id: 'log-1', action: 'STATUS_CHANGE', metadata: { previousStatus: 'ACTIVE', newStatus: 'INACTIVE', ignored: 'private' } }]);
+    (prisma.auditLog.count as jest.Mock).mockResolvedValue(21);
+    const result = await service.activity('user-1', 2);
+    expect(result.data).toEqual([{ id: 'log-1', action: 'STATUS_CHANGE', previous: 'ACTIVE', next: 'INACTIVE' }]);
+    expect(result.totalPages).toBe(2);
+    expect(prisma.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { entity: 'User', entityId: 'user-1' }, skip: 20, take: 20 }));
   });
 });

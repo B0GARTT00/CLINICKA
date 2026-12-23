@@ -9,7 +9,9 @@ import { PatientPicker } from '../components/PatientPicker';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { clinicToday, fieldError } from '../services/form-validation';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { createScreening, getScreenings } from '../services/api';
@@ -24,6 +26,8 @@ export function ScreeningsPage() {
     result: '',
     findings: '',
   });
+  useUnsavedChanges(Object.values(form).some(Boolean));
+  const dateError = form.screenedAt > clinicToday() ? 'Screening date cannot be in the future.' : undefined;
   const save = useMutation({
     mutationFn: () =>
       createScreening({ ...form, screenedAt: new Date(form.screenedAt).toISOString() }),
@@ -36,6 +40,7 @@ export function ScreeningsPage() {
   if (screenings.isError) return <ErrorState error={screenings.error} message="Unable to load screening records." onRetry={() => void screenings.refetch()} retrying={screenings.isFetching} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <MutationFeedback open={save.isSuccess} message="Screening recorded." onClose={() => save.reset()} />
       <PageHeader
         eyebrow="Health records"
         title="Health screening"
@@ -58,7 +63,7 @@ export function ScreeningsPage() {
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!form.patientId) return;
+            if (!form.patientId || !form.screeningType.trim() || !form.result.trim() || !form.screenedAt || dateError || save.isPending) return;
             save.mutate();
           }}
         >
@@ -71,6 +76,7 @@ export function ScreeningsPage() {
             fullWidth
             size="small"
             label="Screening type"
+            error={fieldError(save.error, 'screeningType')}
             value={form.screeningType}
             onChange={(event) => setForm({ ...form, screeningType: event.target.value })}
             placeholder="Annual physical"
@@ -81,6 +87,8 @@ export function ScreeningsPage() {
             size="small"
             label="Date screened"
             type="date"
+            max={clinicToday()}
+            error={dateError ?? fieldError(save.error, 'screenedAt')}
             value={form.screenedAt}
             onChange={(event) => setForm({ ...form, screenedAt: event.target.value })}
             slotProps={{ inputLabel: { shrink: true } }}
@@ -90,6 +98,7 @@ export function ScreeningsPage() {
             fullWidth
             size="small"
             label="Result"
+            error={fieldError(save.error, 'result')}
             value={form.result}
             onChange={(event) => setForm({ ...form, result: event.target.value })}
             placeholder="Cleared"
@@ -104,7 +113,7 @@ export function ScreeningsPage() {
             onChange={(event) => setForm({ ...form, findings: event.target.value })}
           />
           <Box sx={{ gridColumn: { sm: '1 / -1' } }}>
-            <Button disabled={!form.patientId || save.isPending}>
+            <Button type="submit" loading={save.isPending} disabled={!form.patientId || Boolean(dateError)}>
               <Plus className="h-4 w-4" />
               Save screening
             </Button>

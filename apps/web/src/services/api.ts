@@ -960,21 +960,39 @@ export async function exportOperationalReport(filters: ReportFilters) {
   URL.revokeObjectURL(url);
 }
 
-export type AdminUser = { id: string; email: string; displayName: string; status: string; patientId?: string | null; roles: { id: string; name: string }[]; createdAt: string };
+export type AdminUser = { id: string; email: string; displayName: string; status: string; patientId?: string | null; patient?: { patientNumber: string; firstName: string; lastName: string; type: string } | null; isTemporary: boolean; roles: { id: string; name: string }[]; createdAt: string };
 
-export async function getAdminUsers() {
-  const response = await api.get<{ data: AdminUser[]; meta: { page: number; limit: number; total: number; totalPages: number } }>('/users');
-  return response.data.data;
+export async function getAdminUsers(params: { page: number; limit: number; search?: string; role?: string; status?: string }) {
+  const response = await api.get<{ data: AdminUser[]; meta: { page: number; limit: number; total: number; totalPages: number } }>('/users', { params });
+  return response.data;
 }
 
 export async function createAdminUser(data: {
   email: string;
   password: string;
   displayName: string;
-  role: 'DOCTOR' | 'DENTIST' | 'CLINIC_NURSE' | 'CLINIC_STAFF';
+  role: 'ADMINISTRATOR' | 'CLINIC_NURSE' | 'CLINIC_STAFF';
 }) {
   const response = await api.post<AdminUser>('/users', data);
   return response.data;
+}
+
+export async function updateAdminUserStatus(id: string, status: string) {
+  return (await api.patch<AdminUser>(`/users/${id}`, { status })).data;
+}
+
+export async function changeAdminUserRole(id: string, role: string) {
+  return (await api.post<AdminUser>(`/users/${id}/roles`, { role })).data;
+}
+
+export async function resetAdminUserPassword(id: string, password: string) {
+  return (await api.post<{ message: string }>(`/users/${id}/password-reset`, { password })).data;
+}
+
+export type AdminAccountActivity = { id: string; action: string; createdAt: string; actor: { displayName: string } | null; previous: string | null; next: string | null };
+
+export async function getAdminUserActivity(id: string, page: number) {
+  return (await api.get<{ data: AdminAccountActivity[]; total: number; page: number; totalPages: number }>(`/users/${id}/activity`, { params: { page } })).data;
 }
 
 export type AdminRole = { id: string; name: string; description?: string | null; _count: { users: number }; permissions: { permission: { key: string; description?: string | null } }[] };
