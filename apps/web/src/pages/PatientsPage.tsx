@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../services/request-errors';
 import { Link, useNavigate } from 'react-router-dom';
 import { Archive, CircleAlert, RotateCcw, UserCheck, UserPlus, UsersRound, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -108,12 +109,7 @@ export function PatientsPage() {
       void queryClient.invalidateQueries({ queryKey: ['patients'] });
     },
   });
-  const responseMessage = (
-    savePatient.error as { response?: { data?: { message?: string | string[] } } } | null
-  )?.response?.data?.message;
-  const saveErrorMessage = Array.isArray(responseMessage)
-    ? responseMessage.join(' ')
-    : responseMessage;
+  const saveErrorMessage = requestErrorMessage(savePatient.error, 'Unable to save the patient record.');
 
   const tableData = patients.data?.map((patient) => ({
     ...patient,
@@ -192,7 +188,7 @@ export function PatientsPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <MutationFeedback open={Boolean(successMessage)} message={successMessage} onClose={() => setSuccessMessage('')} />
-      <MutationFeedback open={changeLifecycle.isError} severity="error" message="Unable to change the patient record status. Please try again." onClose={() => changeLifecycle.reset()} />
+      <MutationFeedback open={changeLifecycle.isError} severity="error" message={requestErrorMessage(changeLifecycle.error, 'Unable to change the patient record status.')} onClose={() => changeLifecycle.reset()} />
       <PageHeader
         eyebrow="Clinic records"
         title="Patients"
@@ -286,7 +282,7 @@ export function PatientsPage() {
         </Box>
         {patients.isLoading && <LoadingState label="Loading patient records..." />}
         {patients.isError && (
-          <ErrorState message="Unable to load patient records. Please try again." onRetry={() => void patients.refetch()} retrying={patients.isFetching} />
+          <ErrorState error={patients.error} message="Unable to load patient records. Please try again." onRetry={() => void patients.refetch()} retrying={patients.isFetching} />
         )}
         {patients.isSuccess && patients.data.length === 0 && (
           <EmptyState

@@ -1,5 +1,7 @@
 import { Button } from './button';
 import { Modal } from './Modal';
+import type { ReactNode } from 'react';
+import type { DialogProps } from '@mui/material/Dialog';
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -11,6 +13,10 @@ type ConfirmDialogProps = {
   cancelLabel?: string;
   variant?: 'primary' | 'danger';
   isConfirmLoading?: boolean;
+  children?: ReactNode;
+  maxWidth?: DialogProps['maxWidth'];
+  allowCancelWhileLoading?: boolean;
+  actionsClassName?: string;
 };
 
 export function ConfirmDialog({
@@ -23,11 +29,16 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   variant = 'primary',
   isConfirmLoading = false,
+  children,
+  maxWidth = 'md',
+  allowCancelWhileLoading = false,
+  actionsClassName = 'flex items-center justify-end gap-2 px-6 py-4',
 }: ConfirmDialogProps) {
   return (
-    <Modal open={open} onClose={onClose} title={title} description={description} maxWidth="md">
-      <div className="flex items-center justify-end gap-2 px-6 py-4">
-        <Button variant="secondary" onClick={onClose} disabled={isConfirmLoading}>
+    <Modal open={open} onClose={onClose} title={title} description={description} maxWidth={maxWidth}>
+      {children}
+      <div className={actionsClassName}>
+        <Button variant="secondary" onClick={onClose} disabled={isConfirmLoading && !allowCancelWhileLoading}>
           {cancelLabel}
         </Button>
         <Button variant={variant === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={isConfirmLoading}>

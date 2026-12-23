@@ -5,6 +5,8 @@ import { AuditService } from '../audit/audit.service';
 import { DeterministicEligibilityEngine } from './eligibility/eligibility-engine';
 import { EligibilityResult } from './eligibility/eligibility-types';
 import { CreateClearanceDto, RequestClearanceDto, ReviewClearanceDto } from './dto';
+import { notifyPatient } from '../communications/clinic-notifications';
+import { DuplicateRecordException } from '../common/filters/duplicate-record.exception';
 
 type JsonValue = Prisma.InputJsonValue;
 
@@ -74,7 +76,7 @@ export class ClearancesService {
         status: { in: [ClearanceStatus.PENDING, ClearanceStatus.INCOMPLETE, ClearanceStatus.FOR_REVIEW] },
       },
     });
-    if (existing) throw new ConflictException('You already have an active request for this clearance type and academic period.');
+    if (existing) throw new DuplicateRecordException('You already have an active request for this clearance type and academic period.');
 
     const clearance = await this.prisma.clearance.create({
       data: {
@@ -105,7 +107,7 @@ export class ClearancesService {
     if (!clearance) throw new NotFoundException('Clearance application not found.');
     if (clearance.patientId !== patientId) throw new ForbiddenException('You can only submit your own clearance application.');
     if (clearance.status !== ClearanceStatus.INCOMPLETE) {
-      throw new ConflictException('Only an incomplete draft can be submitted for clinic review.');
+      throw new ConflictException('Only an incomplete draft can be submitted for clinic review.', { cause: { code: 'INVALID_STATE_TRANSITION' } });
     }
 
     const eligibility = await this.eligibilityEngine.evaluate(
@@ -161,7 +163,7 @@ export class ClearancesService {
     if (!clearance) throw new NotFoundException('Clearance application not found.');
     const terminalStatuses = new Set<ClearanceStatus>([ClearanceStatus.REJECTED, ClearanceStatus.CLEARED, ClearanceStatus.EXPIRED]);
     if (!terminalStatuses.has(clearance.status)) {
-      throw new ConflictException('Only completed, rejected, or expired clearance applications can be archived.');
+      throw new ConflictException('Only completed, rejected, or expired clearance applications can be archived.', { cause: { code: 'INVALID_STATE_TRANSITION' } });
     }
     const updated = await this.prisma.clearance.update({
       where: { id },
@@ -229,80 +231,44 @@ export class ClearancesService {
     const clearance = await this.prisma.clearance.findUnique({ where: { id } });
     if (!clearance) throw new NotFoundException('Clearance not found.');
 
-    // Integrity constraint: cannot issue if ineligible
-    if (dto.status === ClearanceStatus.CLEARED) {
-      // Re-evaluate to ensure eligibility is still valid
-      const currentEligibility = await this.eligibilityEngine.evaluate(
-        clearance.patientId,
-        clearance.academicYearId,
-        clearance.semesterId ?? undefined,
+    const status = dto.status;
+    let issuance: Prisma.ClearanceUncheckedUpdateInput = {};
+    if (status === ClearanceStatus.CLEARED) {
+      const eligibility = await this.eligibilityEngine.evaluate(
+        clearance.patientId, clearance.academicYearId, clearance.semesterId ?? undefined,
       );
-
-      if (!currentEligibility.eligible) {
+      if (!eligibility.eligible) {
         throw new ForbiddenException(
-          `Cannot issue clearance: patient is ineligible. Reasons: ${currentEligibility.ineligibilityReasons
-            .map((r) => r.detail)
-            .join('; ')}`,
+          `Cannot issue clearance: patient is ineligible. Reasons: ${eligibility.ineligibilityReasons.map((reason) => reason.detail).join('; ')}`,
         );
       }
-
-      // Capture context on issuance
-      const updated = await this.prisma.clearance.update({
-        where: { id },
-        data: {
-          status: ClearanceStatus.CLEARED,
-          remarks: dto.remarks,
-          issuedById: actorId,
-          issuedAt: new Date(),
-          eligibilityContext: {
-            evaluatedAt: currentEligibility.evaluatedAt.toISOString(),
-            academicYear: currentEligibility.academicYear,
-            semester: currentEligibility.semester,
-            applicableRequirements: currentEligibility.applicableRequirements,
-            issuedAt: new Date().toISOString(),
-            issuedBy: actorId,
-          } as JsonValue,
-          ineligibilityReasons: [],
-        },
+      const issuedAt = new Date();
+      issuance = {
+        issuedById: actorId,
+        issuedAt,
+        eligibilityContext: {
+          evaluatedAt: eligibility.evaluatedAt.toISOString(),
+          academicYear: eligibility.academicYear,
+          semester: eligibility.semester,
+          applicableRequirements: eligibility.applicableRequirements,
+          issuedAt: issuedAt.toISOString(),
+          issuedBy: actorId,
+        } as JsonValue,
+        ineligibilityReasons: [],
+      };
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.clearance.update({
+        where: { id, status: clearance.status },
+        data: { status, remarks: dto.remarks, ...issuance },
         include: { patient: true, academicYear: true, semester: true },
       });
-
-      const statusAction = `CLEARANCE_${dto.status}` as AuditAction;
-      await this.audit.record(actorId, statusAction, 'Clearance', id);
-      await this.notifyPatientOfDecision(clearance.patientId, id, dto.status, dto.remarks);
+      await this.audit.record(actorId, `CLEARANCE_${status}` as AuditAction, 'Clearance', id, undefined, tx);
+      if (clearance.status !== status && (status === ClearanceStatus.CLEARED || status === ClearanceStatus.REJECTED)) {
+        await notifyPatient(tx, clearance.patientId, `CLEARANCE_${status}`, id);
+      }
       return updated;
-    }
-
-    // For non-CLEARED statuses (PENDING, REJECTED, INCOMPLETE)
-    const updated = await this.prisma.clearance.update({
-      where: { id },
-      data: {
-        status: dto.status,
-        remarks: dto.remarks,
-      },
-      include: { patient: true, academicYear: true, semester: true },
     });
-
-    const statusAction = `CLEARANCE_${dto.status}` as AuditAction;
-    await this.audit.record(actorId, statusAction, 'Clearance', id);
-    if (dto.status === ClearanceStatus.REJECTED) {
-      await this.notifyPatientOfDecision(clearance.patientId, id, dto.status, dto.remarks);
-    }
-    return updated;
-  }
-
-  private async notifyPatientOfDecision(patientId: string, clearanceId: string, status: ClearanceStatus, remarks?: string) {
-    const user = await this.prisma.user.findFirst({ where: { patientId, status: 'ACTIVE' }, select: { id: true } });
-    if (!user) return;
-    await this.prisma.notification.create({ data: {
-      userId: user.id,
-      title: status === ClearanceStatus.CLEARED ? 'Medical clearance approved' : 'Clearance application update',
-      body: status === ClearanceStatus.CLEARED
-        ? 'Your medical clearance has been approved.'
-        : `Your clearance application was rejected.${remarks ? ` Clinic remarks: ${remarks}` : ''}`,
-      type: NotificationType.CLEARANCE,
-      metadata: { href: '/clearances', entityId: clearanceId },
-    } });
   }
 
   /**

@@ -5,8 +5,7 @@ export class InvalidEvidenceTransitionException extends UnprocessableEntityExcep
   constructor(current: EvidenceStatus, attempted: EvidenceStatus) {
     super(
       `Invalid evidence status transition: cannot move from '${current}' to '${attempted}'. ` +
-      `Permitted transitions from '${current}': ${formatPermittedTargets(current)}.`,
-    );
+      `Permitted transitions from '${current}': ${formatPermittedTargets(current)}.`, { cause: { code: 'INVALID_STATE_TRANSITION' } });
   }
 }
 
@@ -14,20 +13,19 @@ export class EvidenceAlreadySubmittedException extends UnprocessableEntityExcept
   constructor(requirementId: string, patientId: string) {
     super(
       `Evidence for requirement '${requirementId}' has already been submitted by patient '${patientId}'. ` +
-      `A new submission can only be created after the previous one has been rejected.`,
-    );
+      `A new submission can only be created after the previous one has been rejected.`, { cause: { code: 'DUPLICATE_RECORD' } });
   }
 }
 
 export class EvidenceAlreadyVerifiedException extends UnprocessableEntityException {
   constructor() {
-    super('Evidence has already been verified and cannot be modified.');
+    super('Evidence has already been verified and cannot be modified.', { cause: { code: 'INVALID_STATE_TRANSITION' } });
   }
 }
 
 export class EvidenceAlreadyRejectedException extends UnprocessableEntityException {
   constructor() {
-    super('Evidence has already been rejected and cannot be modified.');
+    super('Evidence has already been rejected and cannot be modified.', { cause: { code: 'INVALID_STATE_TRANSITION' } });
   }
 }
 

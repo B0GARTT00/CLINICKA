@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, FilePlus2, Printer, Send } from 'lucide-react';
 import { useState } from 'react';
@@ -90,7 +91,7 @@ const blank = {
   acknowledgmentRelationship: '',
   acknowledged: false,
   physicianSignedAt: '',
-  formMetadata: { formCode: 'MEDICAL-DENTAL-CERTIFICATE', sourceRevision: 'clinic reference', digitalRevision: '2026-10-04' },
+  formMetadata: { formCode: 'MEDICAL-DENTAL-CERTIFICATE', sourceRevision: 'clinic reference', digitalRevision: '2026-10-04', specialty: 'MEDICAL' },
 };
 
 export function CertificatePrintView({ certificate }: { certificate: MedicalCertificate }) {
@@ -218,20 +219,21 @@ export function CertificatesPage() {
       setTemplates({ purpose: '', findings: '', recommendations: '' });
       setPreview(created);
       void queryClient.invalidateQueries({ queryKey: ['certificates'] });
+      void queryClient.invalidateQueries({ queryKey: ['dentist-dashboard'] });
     },
   });
   const send = useMutation({
     mutationFn: (id: string) => sendCertificate(id),
     onSuccess: async (sent) => {
       await queryClient.invalidateQueries({ queryKey: ['certificates'] });
+      void queryClient.invalidateQueries({ queryKey: ['dentist-dashboard'] });
       setPreview((current) => current?.id === sent.id ? sent : current);
       setPendingSend(null);
     },
   });
   if (certificates.isLoading) return <LoadingState label="Loading medical certificates..." />;
-  if (certificates.isError) return <ErrorState message="Unable to load medical certificates." />;
-  const responseMessage = (create.error as { response?: { data?: { message?: string | string[] } } } | null)?.response?.data?.message;
-  const createErrorMessage = Array.isArray(responseMessage) ? responseMessage.join(' ') : responseMessage;
+  if (certificates.isError) return <ErrorState error={certificates.error} message="Unable to load medical certificates." onRetry={() => void certificates.refetch()} retrying={certificates.isFetching} />;
+  const createErrorMessage = requestErrorMessage(create.error, 'Unable to issue the certificate. Check the required information and try again.');
   const field = (key: keyof typeof blank, label: string, type = 'text') => (
     <FormField
       name={String(key)}
@@ -294,6 +296,11 @@ export function CertificatesPage() {
                   {type.replaceAll('_', ' ')}
                 </MenuItem>
               ))}
+            </FormField>
+            <FormField select label="Certificate specialty" value={form.formMetadata.specialty}
+              onChange={(event) => setForm({ ...form, formMetadata: { ...form.formMetadata, specialty: event.target.value } })}>
+              <MenuItem value="MEDICAL">Medical</MenuItem>
+              <MenuItem value="DENTAL">Dental</MenuItem>
             </FormField>
             <FormField select fullWidth size="small" label="Purpose template" value={templates.purpose} onChange={(event) => { const key = event.target.value as keyof typeof purposeTemplates; setTemplates({ ...templates, purpose: key }); if (key) setForm({ ...form, purpose: purposeTemplates[key] }); }}>
               <MenuItem value="">Custom / select template</MenuItem>
@@ -460,7 +467,7 @@ export function CertificatesPage() {
         </Box>
       </Card>
       <Card title="Certificate history" description="Issued certificates and printable copies.">
-        {send.isError && <Alert severity="error" sx={{ m: 2 }}>{((send.error as { response?: { data?: { message?: string } } })?.response?.data?.message) || 'Unable to send the certificate to the patient.'}</Alert>}
+        {send.isError && <Alert severity="error" sx={{ m: 2 }}>{requestErrorMessage(send.error, 'Unable to send the certificate to the patient.')}</Alert>}
         {certificates.data?.length ? (
           <Box>
             {certificates.data.map((certificate) => (

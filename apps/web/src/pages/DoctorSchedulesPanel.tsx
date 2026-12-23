@@ -1,3 +1,4 @@
+import { requestErrorMessage as errorText } from '../services/request-errors';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Box, Checkbox, FormControlLabel, MenuItem, Typography } from '@mui/material';
@@ -57,11 +58,6 @@ function dayDifference(first: string, second: string) {
 
 function dateTime(date: string, time: string) {
   return new Date(`${date}T${time}:00+08:00`).toISOString();
-}
-
-function errorText(error: unknown, fallback: string) {
-  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
-  return Array.isArray(message) ? message.join(' ') : message || fallback;
 }
 
 function appliesOn(schedule: DoctorSchedule, date: string) {
@@ -205,7 +201,7 @@ export function DoctorSchedulesPanel({ doctors, canManage }: { doctors: Appointm
 
       {canManage && (
         <Box component="form" onSubmit={event => { event.preventDefault(); if (scheduleValid && !saveSchedule.isPending) saveSchedule.mutate(); }} sx={{ display: 'grid', gap: 1.5, px: 2.5, pb: 2.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(4, minmax(0, 1fr))' }, alignItems: 'center' }}>
-          <FormField select label="Schedule doctor" required value={draft.doctorId} onChange={event => setDraft({ ...draft, doctorId: event.target.value })}>
+          <FormField select label="Schedule doctor or dentist" required value={draft.doctorId} onChange={event => setDraft({ ...draft, doctorId: event.target.value })}>
             {doctors.map(doctor => <MenuItem key={doctor.id} value={doctor.id}>{doctor.displayName}</MenuItem>)}
           </FormField>
           <FormField label="Clinic date" type="date" required value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayInManila() } }} />
@@ -240,9 +236,9 @@ export function DoctorSchedulesPanel({ doctors, canManage }: { doctors: Appointm
         {closureError || errorText(saveSchedule.error || mutationError, 'Unable to update the schedule.')}
       </Alert>}
       {sessions.isLoading || closures.isLoading || appointments.isLoading ? <LoadingState label="Loading weekly schedule..." /> : null}
-      {sessions.isError ? <ErrorState message="Unable to load weekly doctor schedules." onRetry={() => void sessions.refetch()} /> : null}
-      {closures.isError ? <ErrorState message="Unable to load clinic closures." onRetry={() => void closures.refetch()} /> : null}
-      {appointments.isError ? <ErrorState message="Unable to load weekly appointments." onRetry={() => void appointments.refetch()} /> : null}
+      {sessions.isError ? <ErrorState error={sessions.error} message="Unable to load weekly doctor schedules." onRetry={() => void sessions.refetch()} /> : null}
+      {closures.isError ? <ErrorState error={closures.error} message="Unable to load clinic closures." onRetry={() => void closures.refetch()} /> : null}
+      {appointments.isError ? <ErrorState error={appointments.error} message="Unable to load weekly appointments." onRetry={() => void appointments.refetch()} /> : null}
 
       {!sessions.isLoading && !closures.isLoading && !appointments.isLoading && (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(220px, 1fr))', overflowX: 'auto', borderTop: 1, borderColor: 'divider' }}>

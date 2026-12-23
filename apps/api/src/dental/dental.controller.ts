@@ -17,6 +17,14 @@ const CLINICAL_ROLES = [UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.D
 export class DentalController {
   constructor(private readonly dental: DentalService) {}
 
+  @Get('dashboard')
+  @Roles(UserRole.DENTIST)
+  @Permissions(Permission.CLINICAL_READ)
+  @ApiOperation({ summary: 'Read the signed-in dentist’s clinical dashboard' })
+  dashboard(@Req() request: AuthenticatedRequest) {
+    return this.dental.dashboard(request.user.id);
+  }
+
   @Get()
   @Roles(...CLINICAL_ROLES)
   @Permissions(Permission.CLINICAL_READ)

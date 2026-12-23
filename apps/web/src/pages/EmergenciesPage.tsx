@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { requestErrorMessage } from '../services/request-errors';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
@@ -41,7 +42,7 @@ export function EmergenciesPage() {
   });
 
   if (emergencies.isLoading) return <LoadingState label="Loading emergency cases..." />;
-  if (emergencies.isError) return <ErrorState message="Unable to load emergency cases." />;
+  if (emergencies.isError) return <ErrorState error={emergencies.error} message="Unable to load emergency cases." onRetry={() => void emergencies.refetch()} retrying={emergencies.isFetching} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <PageHeader
@@ -139,7 +140,7 @@ export function EmergenciesPage() {
         </Box>
         {create.isError && (
           <Alert severity="error" sx={{ mx: 2.5, mb: 2 }}>
-            Unable to save the emergency case. Check the patient and required fields.
+            {requestErrorMessage(create.error, 'Unable to save the emergency case. Check the patient and required fields.')}
           </Alert>
         )}
       </Card>

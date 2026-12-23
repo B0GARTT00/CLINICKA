@@ -1,3 +1,4 @@
+import { requestErrorMessage as errorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Box, Divider, MenuItem, Typography } from '@mui/material';
 import { Archive, Check, FileCheck, Send, X } from 'lucide-react';
@@ -33,11 +34,6 @@ const clearanceTypes = [
   ['BOARD_EXAM', 'Board examination'],
   ['OTHERS', 'Other purpose'],
 ] as const;
-
-function errorMessage(error: unknown) {
-  return (error as { response?: { data?: { message?: string } } }).response?.data?.message
-    ?? 'The request could not be completed.';
-}
 
 function EvidenceList({ submissions, canReview, onChanged }: { submissions: RequirementSubmission[]; canReview: boolean; onChanged: () => void }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -111,7 +107,7 @@ export function ClearancesPage() {
   const submitDraft = useMutation({ mutationFn: (id: string) => submitClearanceDraft(id), onSuccess: refresh });
 
   if (clearances.isLoading) return <LoadingState label="Loading clearance requests..." />;
-  if (clearances.isError) return <ErrorState message="Unable to load clearance requests." onRetry={() => void clearances.refetch()} />;
+  if (clearances.isError) return <ErrorState error={clearances.error} message="Unable to load clearance requests." onRetry={() => void clearances.refetch()} />;
   const pendingCount = clearances.data?.filter((item) => ['PENDING', 'INCOMPLETE', 'FOR_REVIEW'].includes(item.status)).length ?? 0;
   const activeApplication = selfService
     ? clearances.data?.find((item) => ['PENDING', 'INCOMPLETE', 'FOR_REVIEW'].includes(item.status))

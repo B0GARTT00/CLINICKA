@@ -3,13 +3,17 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAnnouncement, getAnnouncements, publishAnnouncement } from '../services/api';
+import { createAnnouncement, getAnnouncements, publishAnnouncement, setAnnouncementRead } from '../services/api';
 import { AnnouncementsPage } from './AnnouncementsPage';
 
+let roles = ['CLINIC_NURSE'];
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { roles } }) }));
 vi.mock('../services/api', () => ({
   getAnnouncements: vi.fn(),
+  getAcademicCatalog: vi.fn().mockResolvedValue([]),
   createAnnouncement: vi.fn(),
   publishAnnouncement: vi.fn(),
+  setAnnouncementRead: vi.fn(),
 }));
 
 function renderPage() {
@@ -25,6 +29,21 @@ function renderPage() {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  roles = ['CLINIC_NURSE'];
+});
+
+it('lets a student mark a notice read and unread from the inbox', async () => {
+  roles = ['STUDENT'];
+  const notice = { id: 'notice-1', title: 'Clinic hours', body: 'Open at 9.', audience: 'STUDENT', read: false };
+  vi.mocked(getAnnouncements).mockResolvedValueOnce([notice]).mockResolvedValueOnce([{ ...notice, read: true }]).mockResolvedValue([notice]);
+  vi.mocked(setAnnouncementRead).mockImplementation(async (_id, read) => ({ read }));
+  renderPage();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Mark as read' }));
+  expect(setAnnouncementRead).toHaveBeenCalledWith(notice.id, true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Mark as unread' }));
+  expect(setAnnouncementRead).toHaveBeenCalledWith(notice.id, false);
+  expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
 });
 
 describe('AnnouncementsPage staff workflow', () => {
@@ -41,7 +60,7 @@ describe('AnnouncementsPage staff workflow', () => {
     await user.click(await screen.findByRole('option', { name: 'STUDENT' }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
-    expect(createAnnouncement).toHaveBeenCalledWith({ title: 'Clinic closed', body: 'Closed this afternoon.', audience: 'STUDENT' });
+    expect(createAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ title: 'Clinic closed', body: 'Closed this afternoon.', audience: 'STUDENT' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Announcement draft saved');
   });
 

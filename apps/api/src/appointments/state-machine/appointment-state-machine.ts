@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditAction, AppointmentStatus, Prisma, PrismaClient } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { notifyPatient } from '../../communications/clinic-notifications';
 import {
   canCheckInFrom,
   getPermittedTargets,
@@ -67,8 +68,11 @@ export class AppointmentStateMachine {
     appointmentId: string,
     nextStatus: AppointmentStatus,
     actorId: string,
-    options: { client?: AuditClient } = {},
+    options: { client?: AuditClient; cancellationReason?: string } = {},
   ): Promise<AppointmentTransitionResult> {
+    if (!options.client) {
+      return this.prisma.$transaction((client) => this.transition(appointmentId, nextStatus, actorId, { ...options, client }));
+    }
     const appointment = await this.loadAppointment(appointmentId, options.client);
     const previousStatus = appointment.status;
 
@@ -76,7 +80,10 @@ export class AppointmentStateMachine {
       throw new InvalidAppointmentTransitionException(previousStatus, nextStatus);
     }
 
-    const updated = await this.updateStatus(appointmentId, nextStatus, options.client);
+    if (previousStatus === nextStatus) {
+      return { appointment: { id: appointmentId, status: previousStatus }, previousStatus, nextStatus, timestamp: appointment.updatedAt };
+    }
+    const updated = await this.updateStatus(appointmentId, previousStatus, nextStatus, options.client, options.cancellationReason);
     const timestamp = await this.recordTransition(
       actorId,
       appointmentId,
@@ -84,6 +91,10 @@ export class AppointmentStateMachine {
       nextStatus,
       options.client,
     );
+    if (nextStatus === AppointmentStatus.APPROVED || nextStatus === AppointmentStatus.CANCELLED) {
+      await notifyPatient(options.client, appointment.patientId, `APPOINTMENT_${nextStatus}`, appointmentId,
+        nextStatus === AppointmentStatus.APPROVED ? appointment.scheduledAt : undefined);
+    }
 
     return {
       appointment: { id: updated.id, status: updated.status },
@@ -158,7 +169,7 @@ export class AppointmentStateMachine {
       },
     });
     const updated = await client.appointment.update({
-      where: { id: appointmentId },
+      where: { id: appointmentId, status: previousStatus },
       data: { status: AppointmentStatus.CHECKED_IN },
     });
 
@@ -205,9 +216,12 @@ export class AppointmentStateMachine {
     return appointment;
   }
 
-  private async updateStatus(appointmentId: string, status: AppointmentStatus, client?: AuditClient) {
+  private async updateStatus(appointmentId: string, previousStatus: AppointmentStatus, status: AppointmentStatus, client?: AuditClient, cancellationReason?: string) {
     const target = client ?? this.prisma;
-    return target.appointment.update({ where: { id: appointmentId }, data: { status } });
+    return target.appointment.update({
+      where: { id: appointmentId, status: previousStatus },
+      data: { status, ...(status === AppointmentStatus.CANCELLED ? { cancellationReason } : {}) },
+    });
   }
 
   private async recordTransition(

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiNotFoundResponse,
@@ -15,7 +15,7 @@ import { UserRole } from '../auth/constants/roles';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CommunicationsService } from './communications.service';
-import { CreateAnnouncementDto, CreateConversationDto, SendClinicMessageDto } from './dto';
+import { CreateAnnouncementDto, CreateConversationDto, SendClinicMessageDto, SetAnnouncementReadDto } from './dto';
 import { ConversationStatus } from '@prisma/client';
 
 
@@ -89,9 +89,9 @@ export class CommunicationsController {
   @ApiOperation({ summary: 'List published announcements; publishers also see drafts' })
   @ApiResponse({ status: 200, description: 'Announcements retrieved.' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
-  listAnnouncements(@Req() request: AuthenticatedRequest) {
-    const includeDrafts = request.user.roles?.some((role) => PUBLISHER_ROLES.includes(role as typeof PUBLISHER_ROLES[number])) ?? false;
-    return this.communications.listAnnouncements(includeDrafts);
+  listAnnouncements(@Req() request: AuthenticatedRequest, @Query('history') history?: string) {
+    const publisher = request.user.roles?.some((role) => PUBLISHER_ROLES.includes(role as typeof PUBLISHER_ROLES[number])) ?? false;
+    return this.communications.listAnnouncements(request.user.id, publisher && history === 'true');
   }
 
   @Post('announcements')
@@ -113,6 +113,34 @@ export class CommunicationsController {
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
   publishAnnouncement(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.communications.publishAnnouncement(id, request.user.id);
+  }
+
+  @Patch('announcements/:id')
+  @Roles(...PUBLISHER_ROLES)
+  @Permissions(Permission.ANNOUNCEMENTS_MANAGE)
+  updateAnnouncement(@Param('id') id: string, @Body() dto: CreateAnnouncementDto, @Req() request: AuthenticatedRequest) {
+    return this.communications.updateAnnouncement(id, dto, request.user.id);
+  }
+
+  @Post('announcements/:id/archive')
+  @Roles(...PUBLISHER_ROLES)
+  @Permissions(Permission.ANNOUNCEMENTS_MANAGE)
+  archiveAnnouncement(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.communications.archiveAnnouncement(id, request.user.id);
+  }
+
+  @Get('announcements/:id/history')
+  @Roles(...PUBLISHER_ROLES)
+  @Permissions(Permission.ANNOUNCEMENTS_MANAGE)
+  announcementHistory(@Param('id') id: string) {
+    return this.communications.announcementHistory(id);
+  }
+
+  @Patch('announcements/:id/read')
+  @Roles(...ALL_ROLES)
+  @Permissions(Permission.ANNOUNCEMENTS_READ)
+  setAnnouncementRead(@Param('id') id: string, @Body() dto: SetAnnouncementReadDto, @Req() request: AuthenticatedRequest) {
+    return this.communications.setAnnouncementRead(id, request.user.id, dto.read);
   }
 
   @Get('notifications')

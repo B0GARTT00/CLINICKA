@@ -9,13 +9,19 @@ describe('ClearancesService issuance rules', () => {
     clearance: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), create: jest.fn() },
     user: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     notification: { create: jest.fn(), createMany: jest.fn() },
+    $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
   const eligibility = { evaluate: jest.fn() };
   const service = new ClearancesService(prisma as never, audit as unknown as AuditService, eligibility as unknown as DeterministicEligibilityEngine);
   const clearance = { id: 'clearance-1', patientId: 'patient-1', academicYearId: 'ay-1', semesterId: 'sem-1', eligibilityContext: {} };
 
-  beforeEach(() => { jest.clearAllMocks(); prisma.clearance.findUnique.mockResolvedValue(clearance); });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.clearance.findUnique.mockResolvedValue({ ...clearance, status: ClearanceStatus.FOR_REVIEW });
+    prisma.user.findFirst.mockResolvedValue(null);
+    prisma.$transaction.mockImplementation((operation: (client: typeof prisma) => unknown) => operation(prisma));
+  });
 
   it('scopes self-service clearance history to the linked patient', async () => {
     prisma.clearance.findMany.mockResolvedValue([]);
@@ -82,7 +88,23 @@ describe('ClearancesService issuance rules', () => {
     eligibility.evaluate.mockResolvedValue({ eligible: true, ineligibilityReasons: [], evaluatedAt, academicYear: { id: 'ay-1', name: '2026-2027' }, semester: { id: 'sem-1', name: 'First semester' }, applicableRequirements: [{ id: 'r1', name: 'Medical examination', satisfied: true }] });
     prisma.clearance.update.mockResolvedValue({ id: 'clearance-1', status: 'CLEARED' });
     audit.record.mockResolvedValue({});
+    prisma.user.findFirst.mockResolvedValue({ id: 'patient-user-1' });
     await service.review('clearance-1', { status: ClearanceStatus.CLEARED }, 'nurse-1');
+    expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      userId: 'patient-user-1', metadata: expect.objectContaining({ event: 'CLEARANCE_CLEARED', entityId: 'clearance-1' }),
+    }) });
     expect(prisma.clearance.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: ClearanceStatus.CLEARED, eligibilityContext: expect.objectContaining({ academicYear: { id: 'ay-1', name: '2026-2027' }, semester: { id: 'sem-1', name: 'First semester' }, applicableRequirements: [{ id: 'r1', name: 'Medical examination', satisfied: true }] }) }) }));
+  });
+
+  it('sends a rejection notice once without copying the review remarks', async () => {
+    prisma.user.findFirst.mockResolvedValue({ id: 'patient-user-1' });
+    await service.review('clearance-1', { status: ClearanceStatus.REJECTED, remarks: 'Private review remarks' }, 'nurse-1');
+    prisma.clearance.findUnique.mockResolvedValue({ ...clearance, status: ClearanceStatus.REJECTED });
+    await service.review('clearance-1', { status: ClearanceStatus.REJECTED }, 'nurse-1');
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+    expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      userId: 'patient-user-1', body: expect.not.stringContaining('Private review remarks'),
+      metadata: expect.objectContaining({ event: 'CLEARANCE_REJECTED', entityId: 'clearance-1' }),
+    }) });
   });
 });

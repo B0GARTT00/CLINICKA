@@ -1,4 +1,7 @@
+import { RecordCard } from '../components/ui/RecordCard';
+import { PatientSummary } from '../components/ui/PatientSummary';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { requestErrorMessage } from '../services/request-errors';
 import { Plus, Syringe } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Avatar, Box, Typography } from '@mui/material';
@@ -7,7 +10,7 @@ import { Badge } from '../components/ui/Badge';
 import { StatusChip } from '../components/ui/StatusChip';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { ErrorState, LoadingState } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { createVaccination, getVaccinations } from '../services/api';
@@ -34,7 +37,7 @@ export function VaccinationHistoryPage() {
     },
   });
   if (vaccinations.isLoading) return <LoadingState label="Loading vaccination history..." />;
-  if (vaccinations.isError) return <ErrorState message="Unable to load vaccination history." />;
+  if (vaccinations.isError) return <ErrorState error={vaccinations.error} message="Unable to load vaccination history." onRetry={() => void vaccinations.refetch()} retrying={vaccinations.isFetching} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <PageHeader
@@ -143,7 +146,7 @@ export function VaccinationHistoryPage() {
           </Box>
           {save.isError && (
             <Alert severity="error" sx={{ gridColumn: '1 / -1' }}>
-              Unable to save this vaccination record. Review the required fields and date.
+              {requestErrorMessage(save.error, 'Unable to save this vaccination record. Review the required fields and date.')}
             </Alert>
           )}
         </Box>
@@ -152,44 +155,20 @@ export function VaccinationHistoryPage() {
         {vaccinations.data?.length ? (
           <Box>
             {vaccinations.data.map((record) => (
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 2,
-                  px: 2.5,
-                  py: 2,
-                  borderBottom: 1,
-                  borderColor: 'divider',
-                  '&:last-child': { borderBottom: 0 },
-                }}
-                key={record.id}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                  <Avatar
+              <RecordCard key={record.id}
+                icon={<Avatar
                     sx={{ width: 36, height: 36, bgcolor: 'primary.50', color: 'primary.main' }}
                   >
                     <Syringe size={18} />
-                  </Avatar>
-                  <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                      {record.patient.firstName} {record.patient.lastName}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {record.patient.patientNumber} · {record.vaccineName} · {record.doseNumber ? `Dose ${record.doseNumber}` : record.dose} ·{' '}
-                      {new Date(record.receivedAt).toLocaleDateString()}
-                    </Typography>
-                  </Box>
-                </Box>
-                <StatusChip state="RECORDED" />
-              </Box>
+                  </Avatar>}
+                action={<StatusChip state="RECORDED" />}>
+                <PatientSummary patient={record.patient} detail={<>{record.vaccineName} · {record.doseNumber ? `Dose ${record.doseNumber}` : record.dose} ·{' '}
+                      {new Date(record.receivedAt).toLocaleDateString()}</>} />
+              </RecordCard>
             ))}
           </Box>
         ) : (
-          <Typography sx={{ p: 2.5 }} variant="body2" color="text.secondary">
-            No vaccination records yet.
-          </Typography>
+          <EmptyState inline title="No vaccination records yet." />
         )}
       </Card>
     </Box>

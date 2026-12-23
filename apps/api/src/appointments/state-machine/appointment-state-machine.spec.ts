@@ -4,6 +4,8 @@ import { AppointmentStateMachine } from './appointment-state-machine';
 
 describe('AppointmentStateMachine check-in integration', () => {
   const prisma = {
+    user: { findFirst: jest.fn().mockResolvedValue({ id: 'portal-user' }) },
+    notification: { create: jest.fn() },
     appointment: { findUnique: jest.fn(), update: jest.fn() },
     clinicVisit: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
@@ -52,6 +54,23 @@ describe('AppointmentStateMachine check-in integration', () => {
         appointmentId: 'appointment-1',
       },
     });
+  });
+
+  it.each([AppointmentStatus.APPROVED, AppointmentStatus.CANCELLED])('notifies the patient once on %s', async (status) => {
+    prisma.appointment.findUnique.mockResolvedValue({
+      id: 'appointment-1', patientId: 'patient-1', status: AppointmentStatus.PENDING, scheduledAt: new Date(),
+    });
+    prisma.appointment.update.mockResolvedValue({ id: 'appointment-1', status });
+    await machine.transition('appointment-1', status, 'nurse');
+    prisma.appointment.findUnique.mockResolvedValue({ id: 'appointment-1', patientId: 'patient-1', status, updatedAt: new Date() });
+    await machine.transition('appointment-1', status, 'nurse');
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: { patientId: 'patient-1', status: 'ACTIVE', deletedAt: null }, select: { id: true },
+    });
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+    expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      userId: 'portal-user', metadata: expect.objectContaining({ event: `APPOINTMENT_${status}`, entityId: 'appointment-1' }),
+    }) });
   });
 
   it('rejects a repeated check-in without creating another visit', async () => {

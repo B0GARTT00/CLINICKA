@@ -1,6 +1,6 @@
+import { DuplicateRecordException } from '../../common/filters/duplicate-record.exception';
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -189,7 +189,7 @@ export class UsersService {
     });
 
     if (existing) {
-      throw new ConflictException('Email already in use.');
+      throw new DuplicateRecordException('Email already in use.');
     }
 
     const role = await this.prisma.role.findUnique({
@@ -253,7 +253,7 @@ export class UsersService {
       });
 
       if (existing && existing.id !== id) {
-        throw new ConflictException('Email already in use.');
+        throw new DuplicateRecordException('Email already in use.');
       }
     }
 

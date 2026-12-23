@@ -52,6 +52,7 @@ import { useAuth } from '../hooks/useAuth';
 import { canAccessPath } from '../auth/authorization';
 import { getActiveAcademicPeriod, getConversations, getNotifications, getPatients, SERVER_FORBIDDEN_EVENT } from '../services/api';
 import { Modal } from '../components/ui/Modal';
+import { requestErrorMessage } from '../services/request-errors';
 
 const drawerWidth = 268;
 const systemVersion = 'v0.1.0';
@@ -63,6 +64,8 @@ const navItems = [
   { group: 'Clinic', to: '/clinic/visits', label: 'Clinic Visits', icon: Stethoscope },
   { group: 'Clinic', to: '/clinic/clinician-tickets', label: 'Clinician access', icon: Ticket },
   { group: 'Health records', to: '/clearances', label: 'Clearances', icon: ShieldCheck },
+  { group: 'Health records', to: '/requirements', label: 'Requirements', icon: ClipboardCheck },
+  { group: 'Health records', to: '/requirements/submissions', label: 'Requirement submissions', icon: FileCheck2 },
   { group: 'Health records', to: '/vaccinations', label: 'External Vaccination History', icon: Syringe },
   { group: 'Health records', to: '/screenings', label: 'Health Screening', icon: ClipboardCheck },
   { group: 'Health records', to: '/dental-records', label: 'Dental Records', icon: SmilePlus },
@@ -105,7 +108,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
-  const [serverDenied, setServerDenied] = useState(false);
+  const [serverDenied, setServerDenied] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
   const activeAcademicPeriod = useQuery({
@@ -123,7 +126,7 @@ export function AppLayout() {
     return Boolean(participant && latest && latest.sender.id !== auth.user?.id && (!participant.lastReadAt || new Date(latest.createdAt) > new Date(participant.lastReadAt)));
   }).length ?? 0;
   useEffect(() => {
-    const handleForbidden = () => setServerDenied(true);
+    const handleForbidden = (event: Event) => setServerDenied(requestErrorMessage((event as CustomEvent).detail?.error));
     window.addEventListener(SERVER_FORBIDDEN_EVENT, handleForbidden);
     return () => window.removeEventListener(SERVER_FORBIDDEN_EVENT, handleForbidden);
   }, []);
@@ -271,7 +274,7 @@ export function AppLayout() {
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <Snackbar open={serverDenied} autoHideDuration={6000} onClose={() => setServerDenied(false)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}><Alert severity="warning" variant="filled" role="alert" onClose={() => setServerDenied(false)}>The server denied this action. Your access may have changed; refresh or contact an administrator.</Alert></Snackbar>
+      <Snackbar open={Boolean(serverDenied)} autoHideDuration={6000} onClose={() => setServerDenied(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}><Alert severity="warning" variant="filled" role="alert" onClose={() => setServerDenied(null)}>{serverDenied}</Alert></Snackbar>
       <Drawer
         variant="permanent"
         sx={{

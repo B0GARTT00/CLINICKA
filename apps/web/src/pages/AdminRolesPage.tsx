@@ -17,7 +17,7 @@ export function AdminRolesPage() {
       : status === 401
         ? 'Your session has expired. Sign in again to view roles.'
         : 'Unable to load roles. Check that the API server is running and try again.';
-    return <ErrorState message={message} onRetry={() => void roles.refetch()} retrying={roles.isFetching} />;
+    return <ErrorState error={roles.error} message={message} onRetry={() => void roles.refetch()} retrying={roles.isFetching} />;
   }
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>

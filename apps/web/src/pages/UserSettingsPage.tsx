@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../services/request-errors';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Box, MenuItem, Typography } from '@mui/material';
@@ -61,7 +62,7 @@ export function UserSettingsPage() {
           )}
         </Card>
       )}
-      {(saveName.isError || saveSex.isError) && <Alert severity="error">Settings could not be saved. Please try again.</Alert>}
+      {(saveName.isError || saveSex.isError) && <Alert severity="error">{requestErrorMessage(saveName.error ?? saveSex.error, 'Settings could not be saved. Please try again.')}</Alert>}
     </Box>
   );
 }

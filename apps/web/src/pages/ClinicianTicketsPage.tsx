@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../services/request-errors';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Box, MenuItem, Typography } from '@mui/material';
@@ -25,7 +26,7 @@ export function ClinicianTicketsPage() {
         </FormField>
         <Button type="submit" loading={permanentMutation.isPending}><Ticket size={16} />Send invitation</Button>
       </Box>
-      {permanentMutation.isError && <Alert severity="error" sx={{ mx: 2.5, mb: 2.5 }}>The permanent clinician invitation could not be created.</Alert>}
+      {permanentMutation.isError && <Alert severity="error" sx={{ mx: 2.5, mb: 2.5 }}>{requestErrorMessage(permanentMutation.error, 'The permanent clinician invitation could not be created.')}</Alert>}
       {permanentMutation.isSuccess && <Alert severity="success" sx={{ mx: 2.5, mb: 2.5 }}>Invitation sent. The clinician can finish signup from their email.</Alert>}
     </Card>
     <Card title="Create clinician ticket" description="The clinician redeems this ticket with their email and a new password.">
@@ -37,7 +38,7 @@ export function ClinicianTicketsPage() {
         </FormField>
         <Button type="submit" loading={mutation.isPending}><Ticket size={16} />Create ticket</Button>
       </Box>
-      {mutation.isError && <Alert severity="error" sx={{ mx: 2.5, mb: 2.5 }}>The ticket could not be created.</Alert>}
+      {mutation.isError && <Alert severity="error" sx={{ mx: 2.5, mb: 2.5 }}>{requestErrorMessage(mutation.error, 'The ticket could not be created.')}</Alert>}
     </Card>
     {created && <Card title="Ticket created" description="Copy this ticket securely and send it directly to the named clinician. It expires after 24 hours and can only be redeemed once.">
       <Box sx={{ p: 2.5 }}>

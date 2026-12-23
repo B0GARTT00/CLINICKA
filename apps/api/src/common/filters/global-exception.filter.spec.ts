@@ -1,5 +1,6 @@
-import { ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
 import { clearRegisteredSecrets, registerSecretValue } from '../logging/redact';
 import { GlobalExceptionFilter } from './global-exception.filter';
 
@@ -43,6 +44,29 @@ describe('GlobalExceptionFilter', () => {
     new GlobalExceptionFilter(adapterHost()).catch(new HttpException('nope', 400), host);
 
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['P2002', 409, 'DUPLICATE_RECORD'],
+    ['P2025', 404, 'RECORD_NOT_FOUND'],
+    ['P2034', 409, 'CONFLICT'],
+    ['P2024', 503, 'DATABASE_UNAVAILABLE'],
+  ])('maps database error %s without returning driver details', (code, status, expectedCode) => {
+    const { host, response } = hostFor();
+    new GlobalExceptionFilter(adapterHost()).catch(
+      new Prisma.PrismaClientKnownRequestError('Private database query and identifiers', { code, clientVersion: '6' }), host,
+    );
+    expect(response.status).toHaveBeenCalledWith(status);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ code: expectedCode }));
+    expect(JSON.stringify(response.json.mock.calls)).not.toContain('Private database query');
+  });
+
+  it('returns field validation details alongside a compatible message', () => {
+    const { host, response } = hostFor();
+    new GlobalExceptionFilter(adapterHost()).catch(new BadRequestException(['Name is required.', 'Date must be valid.']), host);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.any(String), details: ['Name is required.', 'Date must be valid.'],
+    }));
   });
 
   it('redacts a configured signing secret carried on an unhandled exception', () => {

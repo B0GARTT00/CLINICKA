@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateRequirementDto } from './dto';
+import { CreateRequirementDto, UpdateRequirementDto } from './dto';
 import { matchesRequirement } from './applicability';
 
 @Injectable()
@@ -21,6 +21,33 @@ export class RequirementsService {
   }
 
   async createRequirement(dto: CreateRequirementDto, actorId: string) {
+    const normalized = await this.validatePeriodAndDeadline(dto);
+    const requirement = await this.prisma.healthRequirement.create({ data: normalized });
+    await this.audit(actorId, AuditAction.REQUIREMENT_CREATED, requirement.id);
+    return requirement;
+  }
+
+  async updateRequirement(id: string, dto: UpdateRequirementDto, actorId: string) {
+    const current = await this.prisma.healthRequirement.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Health requirement not found.');
+    const merged = {
+      name: dto.name ?? current.name,
+      description: dto.description ?? current.description ?? undefined,
+      applicableTo: dto.applicableTo ?? current.applicableTo,
+      academicYearId: dto.academicYearId ?? current.academicYearId,
+      semesterId: dto.semesterId !== undefined ? dto.semesterId || undefined : current.semesterId ?? undefined,
+      deadline: dto.deadline !== undefined ? dto.deadline || undefined : current.deadline ? current.deadline.toISOString() : undefined,
+      departmentIds: dto.departmentIds ?? (current.departmentIds as string[] | null) ?? undefined,
+      programIds: dto.programIds ?? (current.programIds as string[] | null) ?? undefined,
+      yearLevels: dto.yearLevels ?? (current.yearLevels as number[] | null) ?? undefined,
+    };
+    const normalized = await this.validatePeriodAndDeadline(merged);
+    const requirement = await this.prisma.healthRequirement.update({ where: { id }, data: normalized });
+    await this.audit(actorId, AuditAction.UPDATE, requirement.id);
+    return requirement;
+  }
+
+  private async validatePeriodAndDeadline(dto: CreateRequirementDto) {
     const academicYear = await this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId } });
     if (!academicYear) throw new NotFoundException('Academic year not found.');
 
@@ -39,17 +66,13 @@ export class RequirementsService {
       throw new BadRequestException('Requirement deadline must fall within its academic period.');
     }
 
-    const requirement = await this.prisma.healthRequirement.create({
-      data: {
-        ...dto,
-        deadline,
-        departmentIds: dto.departmentIds as Prisma.InputJsonValue | undefined,
-        programIds: dto.programIds as Prisma.InputJsonValue | undefined,
-        yearLevels: dto.yearLevels as Prisma.InputJsonValue | undefined,
-      },
-    });
-    await this.audit(actorId, AuditAction.REQUIREMENT_CREATED, requirement.id);
-    return requirement;
+    return {
+      ...dto,
+      deadline,
+      departmentIds: dto.departmentIds as Prisma.InputJsonValue | undefined,
+      programIds: dto.programIds as Prisma.InputJsonValue | undefined,
+      yearLevels: dto.yearLevels as Prisma.InputJsonValue | undefined,
+    };
   }
 
   private audit(actorId: string, action: AuditAction, entityId: string) {

@@ -18,6 +18,7 @@ import { useForm, type FieldErrors } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { requestErrorMessage } from '../services/request-errors';
 import { z } from 'zod';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -184,7 +185,7 @@ function getLoginErrorMessage(error: unknown): string {
     }
 
     if (status >= 500) {
-      return ERROR_MESSAGES.SERVER_ERROR;
+      return requestErrorMessage(error, ERROR_MESSAGES.SERVER_ERROR);
     }
 
     const message = Array.isArray(data?.message) ? data.message.join(' ') : data?.message;
@@ -228,6 +229,7 @@ export function LoginPage() {
   const [emailVerified, setEmailVerified] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const sessionExpired = (location.state as { sessionExpired?: boolean } | null)?.sessionExpired;
   const {
     register,
     handleSubmit,
@@ -381,6 +383,7 @@ export function LoginPage() {
           ? 'Student self-registration using your Brokenshire institutional email.'
           : 'Sign in to access your CLINICKA workspace.'}
       </Typography>
+      {sessionExpired && !isSignup && <Alert severity="info">Your session expired. Sign in again to return to the page you were using.</Alert>}
       {errors.root?.message && (
         <Alert
           severity="error"

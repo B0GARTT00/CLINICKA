@@ -1,3 +1,4 @@
+import { requestErrorMessage as errorMessage } from '../services/request-errors';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, LockKeyhole, MessageSquarePlus, Paperclip, RotateCcw, Send } from 'lucide-react';
@@ -26,11 +27,6 @@ const patientReplyTemplates = [
   ['request_clarification', 'I would like to request clarification.'],
   ['unable_to_complete', 'I am unable to complete my requirements at the moment.'],
 ] as const;
-
-function errorMessage(error: unknown) {
-  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
-  return Array.isArray(message) ? message.join(' ') : message || (error instanceof Error ? error.message : 'The request could not be completed.');
-}
 
 export function MessagesPage() {
   const auth = useAuth();
@@ -79,7 +75,7 @@ export function MessagesPage() {
   };
   const inbox = useMemo(() => conversations.data ?? [], [conversations.data]);
   if (conversations.isLoading) return <LoadingState label="Loading secure messages..." />;
-  if (conversations.isError) return <ErrorState message="Unable to load secure messages." onRetry={() => void conversations.refetch()} />;
+  if (conversations.isError) return <ErrorState error={conversations.error} message="Unable to load secure messages." onRetry={() => void conversations.refetch()} />;
 
   return <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
     <PageHeader eyebrow="Secure communication" title="Messages" description="Private clinic-to-patient conversations. Clinical documentation remains in the patient record." action={staff ? <Button onClick={() => setNewOpen(true)}><MessageSquarePlus className="h-4 w-4" /> Message patient</Button> : undefined} />
@@ -97,7 +93,7 @@ export function MessagesPage() {
         {!inbox.length && <EmptyState title="No conversations" description={staff ? 'Start a secure conversation from here or a patient profile.' : 'Clinic messages sent to you will appear here.'} />}
       </Box>
       <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        {!id ? <EmptyState title="Select a conversation" description="Choose a secure clinic conversation from the inbox." /> : detail.isLoading ? <LoadingState label="Opening conversation..." /> : detail.isError || !selected ? <ErrorState message="Unable to open this conversation." onRetry={() => void detail.refetch()} /> : <>
+        {!id ? <EmptyState title="Select a conversation" description="Choose a secure clinic conversation from the inbox." /> : detail.isLoading ? <LoadingState label="Opening conversation..." /> : detail.isError || !selected ? <ErrorState error={detail.error} message="Unable to open this conversation." onRetry={() => void detail.refetch()} /> : <>
           <Box sx={{ p: 2.5, borderBottom: 1, borderColor: 'divider', display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'flex-start' }}><Box><Typography variant="h6">{selected.subject}</Typography><Typography variant="caption" color="text.secondary">{selected.patient.firstName} {selected.patient.lastName} · {selected.patient.patientNumber} · {topics.find((topic) => topic.value === selected.topic)?.label}</Typography></Box>{staff && <Button variant="secondary" loading={changeStatus.isPending} onClick={() => changeStatus.mutate()}>{selected.status === 'OPEN' ? <><CheckCircle2 className="h-4 w-4" /> Resolve</> : <><RotateCcw className="h-4 w-4" /> Reopen</>}</Button>}</Box>
           {readError && <Alert severity="warning">Unable to update the read status. Reopen the conversation to retry.</Alert>}
           {changeStatus.isError && <Alert severity="error">{errorMessage(changeStatus.error)}</Alert>}

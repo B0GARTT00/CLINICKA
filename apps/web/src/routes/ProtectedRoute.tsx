@@ -6,7 +6,10 @@ export function ProtectedRoute() {
   const location = useLocation();
 
   if (!auth.isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace state={{
+      from: location.pathname + location.search + location.hash,
+      sessionExpired: auth.sessionExpired,
+    }} />;
   }
 
   return <Outlet />;

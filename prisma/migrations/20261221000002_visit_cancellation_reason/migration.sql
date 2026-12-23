@@ -1,1 +1,1 @@
-ALTER TABLE "ClinicVisit" ADD COLUMN "cancellationReason" TEXT;
+ALTER TABLE `ClinicVisit` ADD COLUMN `cancellationReason` TEXT;

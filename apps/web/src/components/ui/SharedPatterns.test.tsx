@@ -4,10 +4,51 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
 import { FormField } from './FormField';
 import { Modal } from './Modal';
+import { ConfirmDialog } from './ConfirmDialog';
+import { PageFilters, DateRangeFields } from './PageFilters';
+import { PatientSummary } from './PatientSummary';
+import { RecordCard } from './RecordCard';
 
 afterEach(cleanup);
 
 describe('shared MUI workflow patterns', () => {
+  it('preserves independently controlled date range fields and the filter submit', () => {
+    const onChange = vi.fn();
+    const onSubmit = vi.fn((event) => event.preventDefault());
+    render(<PageFilters onSubmit={onSubmit}>
+      <DateRangeFields from="2027-05-01" to="2027-05-31" required onChange={onChange} />
+      <button type="submit">Apply</button>
+    </PageFilters>);
+    fireEvent.change(screen.getByLabelText(/^From/), { target: { value: '2027-05-02' } });
+    expect(onChange).toHaveBeenCalledWith('from', '2027-05-02');
+    expect(screen.getByLabelText(/^To/)).toHaveValue('2027-05-31');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports confirmation content and preserves the record action callback', () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    render(<ConfirmDialog open title="Cancel visit" onClose={onClose} onConfirm={onConfirm} confirmLabel="Cancel visit" cancelLabel="Keep visit">
+      <FormField label="Cancellation reason" />
+    </ConfirmDialog>);
+    expect(screen.getByLabelText('Cancellation reason')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel visit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep visit' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows patient identity, clinical details, and independent record actions', () => {
+    const open = vi.fn();
+    render(<RecordCard action={<button onClick={open}>Open record</button>}>
+      <PatientSummary patient={{ firstName: 'Ana', lastName: 'Santos', patientNumber: 'P-1' }} detail="Screening" />
+    </RecordCard>);
+    expect(screen.getByText('Ana Santos')).toBeInTheDocument();
+    expect(screen.getByText('P-1 · Screening')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open record' }));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
   it('associates unnamed select fields with unique accessible labels', () => {
     render(
       <>

@@ -1,3 +1,6 @@
+import { DateRangeFields, PageFilters } from '../components/ui/PageFilters';
+import { MetricCard } from '../components/ui/MetricCard';
+import { requestErrorMessage } from '../services/request-errors';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import Alert from '@mui/material/Alert';
@@ -5,7 +8,7 @@ import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import { Activity, CalendarDays, ClipboardCheck, Download, FileCheck, Package, RefreshCw, ShieldCheck, Users } from 'lucide-react';
-import { EmptyState, ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
+import { EmptyState, QueryFeedback, MutationFeedback } from '../components/ui/States';
 import { permissionsForRoles } from '../auth/authorization';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -130,12 +133,11 @@ export function OperationalReportsPage({ onOpenReport, initialPeriod }: {
         <p className="mt-2 max-w-2xl text-[14px] text-emerald-50/85">A quick overview of clinic activity. Open a detailed report below to explore visits, medicine usage, or the clinic logbook.</p>
       </header>
 
-      <form
+      <PageFilters
         className={`${panel} grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1fr_auto] xl:items-end`}
         onSubmit={(event) => { event.preventDefault(); if (!invalidRange) setFilters(draft); }}
       >
-        <TextField label="From" type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} required />
-        <TextField label="To" type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} slotProps={{ inputLabel: { shrink: true } }} required error={invalidRange} helperText={invalidRange ? 'End date must not be before start date.' : 'Maximum range: 366 days'} />
+        <DateRangeFields from={draft.from} to={draft.to} required invalid={invalidRange} helperText={invalidRange ? 'End date must not be before start date.' : 'Maximum range: 366 days'} onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
         <TextField select label="Report domain" value={draft.domain} onChange={(event) => setDraft({ ...draft, domain: event.target.value as ReportFilters['domain'] })}>
           <MenuItem value="ALL">All approved domains</MenuItem>
           <MenuItem value="CLINICAL">Clinical operations</MenuItem>
@@ -149,7 +151,7 @@ export function OperationalReportsPage({ onOpenReport, initialPeriod }: {
           <MenuItem value="STAFF">Staff</MenuItem>
         </TextField>
         <Button type="submit" variant="contained" disabled={invalidRange} sx={{ minHeight: 48 }}>Apply filters</Button>
-      </form>
+      </PageFilters>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -163,20 +165,15 @@ export function OperationalReportsPage({ onOpenReport, initialPeriod }: {
         ) : <p className="text-sm text-slate-500">CSV export is restricted to clinic nurses.</p>}
       </div>
 
-      {exportReport.isError && <Alert severity="error">The report could not be exported. Your access may have changed; refresh and try again.</Alert>}
-      {report.isLoading && <div className={panel}><LoadingState label="Loading filtered report..." /></div>}
-      {report.isError && <div className={panel}><ErrorState message="Unable to load the filtered report." onRetry={() => void report.refetch()} /></div>}
+      {exportReport.isError && <Alert severity="error">{requestErrorMessage(exportReport.error, 'The report could not be exported. Your access may have changed; refresh and try again.')}</Alert>}
+      <QueryFeedback query={report} className={panel} loadingLabel="Loading filtered report..." errorMessage="Unable to load the filtered report." />
       {empty && <div className={panel}><EmptyState title="No report activity" description="No aggregate activity matched the selected date and domain filters." /></div>}
       {report.data && !empty && (
         <>
           <ActivityChart report={report.data} />
           <section aria-label="Aggregate report metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {cards.map((card) => (
-              <article key={card.label} className={`${panel} p-5`}>
-                <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><card.icon className="h-5 w-5" /></span>
-                <p className="mt-5 text-3xl font-bold text-slate-950">{card.value}</p>
-                <p className="mt-2 text-sm font-semibold text-slate-600">{card.label}</p>
-              </article>
+              <MetricCard key={card.label} {...card} variant="report" />
             ))}
           </section>
         </>

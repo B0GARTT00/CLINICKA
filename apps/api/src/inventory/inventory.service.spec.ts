@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { InventoryTransactionType } from '@prisma/client';
 import { InventoryService } from './inventory.service';
 
@@ -58,5 +58,50 @@ describe('InventoryService', () => {
       where: expect.objectContaining({ type: InventoryTransactionType.DISPENSE, createdAt: { gte: new Date('2026-09-01T00:00:00.000Z'), lte: new Date('2026-09-30T23:59:59.999Z') }, medicineBatch: { is: { AND: expect.any(Array) } } }),
       take: 250,
     }));
+  });
+});
+
+describe('batch stock controls', () => {
+  function batchSetup(expired = false) {
+    const batch = { id: 'batch-1', medicineId: 'medicine-1', quantity: 10,
+      expiresAt: new Date(expired ? '2020-01-01' : '2099-01-01'),
+      medicine: { id: 'medicine-1', name: 'Test medicine', reorderLevel: 2 } };
+    const tx = {
+      medicineBatch: { findFirst: jest.fn().mockResolvedValue(batch), updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: 7 } }) },
+      inventoryTransaction: { create: jest.fn().mockResolvedValue({ id: 'movement-1' }), aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: 8 } }) },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new InventoryService({ $transaction: (operation: (client: typeof tx) => unknown) => operation(tx) } as never);
+    return { tx, service };
+  }
+  it('records damaged stock and the negative movement together', async () => {
+    const { tx, service } = batchSetup();
+    await service.adjustStock('batch-1', { type: 'DAMAGED', quantity: 3, expectedQuantity: 10, reason: 'Packaging damaged' }, 'nurse-1');
+    expect(tx.medicineBatch.updateMany).toHaveBeenCalledWith({ where: { id: 'batch-1', quantity: 10 }, data: { quantity: 7 } });
+    expect(tx.inventoryTransaction.create).toHaveBeenCalledWith({ data: { medicineBatchId: 'batch-1', type: 'DAMAGED', quantity: -3, reason: 'Packaging damaged', actorId: 'nurse-1' } });
+    expect(tx.auditLog.create).toHaveBeenCalled();
+  });
+  it('rejects stale counts and stock removals exceeding the current batch', async () => {
+    const { tx, service } = batchSetup();
+    await expect(service.adjustStock('batch-1', { type: 'LOST', quantity: 2, expectedQuantity: 12, reason: 'Count' }, 'nurse')).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.adjustStock('batch-1', { type: 'LOST', quantity: 11, expectedQuantity: 10, reason: 'Count' }, 'nurse')).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.inventoryTransaction.create).not.toHaveBeenCalled();
+  });
+  it('allows expired disposal only on expired lots', async () => {
+    const { service } = batchSetup();
+    await expect(service.adjustStock('batch-1', { type: 'EXPIRED', quantity: 2, expectedQuantity: 10, reason: 'Disposal' }, 'nurse')).rejects.toBeInstanceOf(BadRequestException);
+    const expired = batchSetup(true);
+    await expired.service.adjustStock('batch-1', { type: 'EXPIRED', quantity: 10, expectedQuantity: 10, reason: 'Disposal' }, 'nurse');
+    expect(expired.tx.medicineBatch.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { quantity: 0 } }));
+  });
+  it('reconciles both physical stock and a mismatched ledger without erasing prior movements', async () => {
+    const { tx, service } = batchSetup(true);
+    await service.reconcileStock('batch-1', { countedQuantity: 6, expectedQuantity: 10, expectedLedgerQuantity: 8, reason: 'Physical count' }, 'nurse');
+    expect(tx.medicineBatch.updateMany).toHaveBeenCalledWith({ where: { id: 'batch-1', quantity: 10 }, data: { quantity: 6 } });
+    expect(tx.inventoryTransaction.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: 'ADJUSTMENT', quantity: -2, reason: 'Reconciliation: Physical count' }) });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ metadata: expect.objectContaining({ before: 10, after: 6, ledgerBefore: 8, ledgerChange: -2 }) }) });
+    await expect(service.reconcileStock('batch-1', { countedQuantity: 7, expectedQuantity: 10, expectedLedgerQuantity: 9, reason: 'Stale' }, 'nurse')).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.inventoryTransaction.create).toHaveBeenCalledTimes(1);
   });
 });

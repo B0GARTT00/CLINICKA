@@ -58,6 +58,7 @@ function createService() {
     auditLog: {
       create: jest.fn(),
     },
+    notification: { create: jest.fn() },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation(async (callback: (client: typeof prisma) => unknown) => callback(prisma));
@@ -175,6 +176,9 @@ describe('AuthService', () => {
     });
     expect(prisma.unverifiedUser.delete).toHaveBeenCalledWith({ where: { id: demoUser.id } });
     expect(patientProvisioning.provision).toHaveBeenCalledWith(prisma, 'new-user-id');
+    expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      userId: 'new-user-id', metadata: { event: 'EMAIL_VERIFIED' },
+    }) });
   });
 
   it('registers an unverified student without creating a patient', async () => {
@@ -267,6 +271,9 @@ describe('AuthService', () => {
     expect(prisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ actorId: demoUser.id, action: 'PASSWORD_RESET' }),
     });
+    expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      userId: demoUser.id, metadata: { event: 'PASSWORD_RESET' },
+    }) });
   });
 
   it('rejects an expired or already-consumed password-reset token', async () => {

@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardPlus, PackageCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -6,6 +7,7 @@ import { PatientPicker } from '../components/PatientPicker';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
+import { StatusLabel } from '../components/ui/StatusChip';
 import { ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -46,7 +48,7 @@ export function DispensingPage() {
   if (medicines.isLoading || dispensations.isLoading || visits.isLoading)
     return <LoadingState label="Loading dispensing records..." />;
   if (medicines.isError || dispensations.isError || visits.isError)
-    return <ErrorState message="Unable to load dispensing records." />;
+    return <ErrorState error={medicines.error ?? dispensations.error ?? visits.error} message="Unable to load dispensing records." />;
   const batches =
     medicines.data?.flatMap((medicine) =>
       medicine.batches
@@ -108,7 +110,7 @@ export function DispensingPage() {
             <MenuItem value="">Select active visit</MenuItem>
             {patientVisits.map((visit) => (
               <MenuItem key={visit.id} value={visit.id}>
-                {new Date(visit.visitDate).toLocaleString()} · {visit.status.replace('_', ' ')} · {visit.chiefComplaint || 'Clinic visit'}
+                {new Date(visit.visitDate).toLocaleString()} · <StatusLabel state={visit.status} /> · {visit.chiefComplaint || 'Clinic visit'}
               </MenuItem>
             ))}
           </FormField>
@@ -153,7 +155,7 @@ export function DispensingPage() {
         </Box>
         {dispense.isError && (
           <Alert severity="error" sx={{ mx: 2.5, mb: 2 }}>
-            Unable to dispense. Check the patient, batch, quantity, and expiration date.
+            {requestErrorMessage(dispense.error, 'Unable to dispense. Check the patient, batch, quantity, and expiration date.')}
           </Alert>
         )}
       </Card>

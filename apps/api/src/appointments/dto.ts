@@ -67,6 +67,8 @@ export class DoctorAvailabilityQueryDto {
 export class AppointmentRangeQueryDto {
   @IsOptional() @IsDateString({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
   @IsOptional() @IsDateString({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
+  /** Include terminal appointments so a day can be used as a handoff history. */
+  @IsOptional() @Type(() => Boolean) @IsBoolean() includeHistory?: boolean;
 }
 
 export class DoctorScheduleRangeQueryDto extends AppointmentRangeQueryDto {

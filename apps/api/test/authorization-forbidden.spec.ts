@@ -329,6 +329,12 @@ describe('Authorization enforcement over HTTP', () => {
         .set('Authorization', `Bearer ${tokenFor([UserRole.CLINIC_STAFF])}`)
         .send({})
         .expect(403);
+      for (const path of ['adjust', 'reconcile']) {
+        await request(app.getHttpServer())
+          .post(`/api/v1/inventory/batches/batch-1/${path}`)
+          .set('Authorization', `Bearer ${tokenFor([UserRole.CLINIC_STAFF])}`)
+          .send({}).expect(403);
+      }
     });
 
     it('refuses clinic visits to students and faculty', async () => {

@@ -19,8 +19,16 @@ export class CreateAnnouncementDto {
   audience!: string;
 
   @IsOptional()
-  @IsDateString()
-  expiresAt?: string;
+  @IsDateString({ strict: true })
+  expiresAt?: string | null;
+
+  @IsOptional() @IsDateString({ strict: true }) scheduledAt?: string | null;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(191) departmentId?: string | null;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(191) programId?: string | null;
+}
+
+export class SetAnnouncementReadDto {
+  @IsBoolean() read!: boolean;
 }
 
 export class CreateConversationDto {

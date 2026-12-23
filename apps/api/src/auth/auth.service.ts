@@ -11,6 +11,7 @@ import { JwtSecrets } from './jwt-secrets';
 import { PatientProvisioningService } from '../patients/patient-provisioning.service';
 import { roleForPatientType } from '../patients/patient-identity';
 import { EmailService } from '../email/email.service';
+import { notifyAccount } from '../communications/clinic-notifications';
 
 type AuthUser = User & {
   roles: (UserRole & { role: Role })[];
@@ -329,6 +330,7 @@ export class AuthService {
           });
 
           await this.patientProvisioning.provision(tx, user.id);
+          await notifyAccount(tx, user.id, 'EMAIL_VERIFIED');
           await tx.auditLog.create({ data: { actorId: user.id, action: AuditAction.OTHER, entity: 'User', entityId: user.id, metadata: { event: 'EMAIL_VERIFIED' } } });
           await tx.unverifiedUser.delete({ where: { id: unverifiedUser.id } });
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -401,6 +403,7 @@ export class AuthService {
       if (consumed.count !== 1) throw new UnauthorizedException('This password reset link is invalid or expired.');
 
       await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: now } });
+      await notifyAccount(tx, user.id, 'PASSWORD_RESET');
       await tx.auditLog.create({
         data: { actorId: user.id, action: AuditAction.PASSWORD_RESET, entity: 'User', entityId: user.id },
       });

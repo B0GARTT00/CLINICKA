@@ -1,3 +1,5 @@
+import { TimelineEntry } from '../components/ui/TimelineEntry';
+import { requestErrorMessage } from '../services/request-errors';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ClipboardPlus, FileText, Lock, Pencil, Save, ShieldAlert, Trash2, User, Clock, Eye, Stethoscope, Syringe, HeartPulse, ChevronDown, Upload, Download } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
@@ -28,6 +30,7 @@ import { Card } from '../components/ui/card';
 import { ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import {
   getPatient,
   getPatientDocuments,
@@ -1213,7 +1216,7 @@ function DocumentsSection({ patientId }: { patientId: string }) {
         <Button type="submit" size="small" disabled={!file || upload.isPending} loading={upload.isPending}>Upload privately</Button>
         <Typography variant="caption" color="text.secondary">PDF, PNG, or JPEG · maximum 5 MB</Typography>
       </Box>}
-      {upload.isError && <Alert severity="error">{upload.error instanceof Error ? upload.error.message : 'Upload failed. Check the file type, size, and your access.'}</Alert>}
+      {upload.isError && <Alert severity="error">{requestErrorMessage(upload.error, 'Unable to upload this document.')}</Alert>}
       {isLoading ? (
         <LoadingState label="Loading documents..." />
       ) : isError ? (
@@ -1271,9 +1274,12 @@ function DocumentsSection({ patientId }: { patientId: string }) {
       ) : !isLoading && !isError && (
         <Alert severity="info">No documents uploaded for this patient.</Alert>
       )}
-      {download.isError && <Alert severity="error">The document could not be downloaded. Please try again or contact the clinic.</Alert>}
-      {remove.isError && <Alert severity="error">The document could not be deleted. It may be retained because it is linked to clinical evidence or a certificate.</Alert>}
-      <Modal open={Boolean(confirming)} onClose={() => setConfirming(null)} title="Delete private document" description="This cannot be undone. Linked clinical documents are retained and cannot be deleted."><Box sx={{ p: 3, display: 'flex', justifyContent: 'flex-end', gap: 1 }}><Button variant="outlined" onClick={() => setConfirming(null)}>Cancel</Button><Button color="error" loading={remove.isPending} onClick={() => confirming && remove.mutate(confirming)}>Delete document</Button></Box></Modal>
+      {download.isError && <Alert severity="error">{requestErrorMessage(download.error, 'The document could not be downloaded. Please try again or contact the clinic.')}</Alert>}
+      {remove.isError && <Alert severity="error">{requestErrorMessage(remove.error, 'The document could not be deleted. It may be retained because it is linked to clinical evidence or a certificate.')}</Alert>}
+      <ConfirmDialog open={Boolean(confirming)} onClose={() => setConfirming(null)}
+        title="Delete private document" description="This cannot be undone. Linked clinical documents are retained and cannot be deleted."
+        confirmLabel="Delete document" variant="danger" isConfirmLoading={remove.isPending} allowCancelWhileLoading
+        actionsClassName="flex justify-end gap-2 p-6" onConfirm={() => confirming && remove.mutate(confirming)} />
     </SectionCard>
   );
 }
@@ -1346,18 +1352,7 @@ function ClinicalHistoryTimeline({ patient, patientId }: { patient: Patient; pat
           {timeline.length ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, maxHeight: 600, overflow: 'auto' }}>
               {timeline.map((entry) => (
-                <Paper key={entry.id} variant="outlined" sx={{ p: 1.5, display: 'flex', gap: 2 }}>
-                  <Box sx={{ minWidth: 92 }}>
-                    <Typography variant="caption" color="text.secondary">{new Date(entry.date).toLocaleDateString()}</Typography>
-                    <Typography variant="caption" sx={{ display: 'block' }} color="text.secondary">{new Date(entry.date).toLocaleTimeString()}</Typography>
-                  </Box>
-                  <Divider orientation="vertical" flexItem />
-                  <Box sx={{ minWidth: 0 }}>
-                    <Chip size="small" variant="outlined" label={entry.category} sx={{ mb: 0.5 }} />
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{entry.title}</Typography>
-                    {entry.detail && <Typography variant="caption" color="text.secondary">{entry.detail}</Typography>}
-                  </Box>
-                </Paper>
+                <TimelineEntry key={entry.id} date={entry.date} category={entry.category} title={entry.title} detail={entry.detail} />
               ))}
             </Box>
           ) : !isError && <Alert severity="info">No clinical history entries recorded.</Alert>}
@@ -1461,7 +1456,7 @@ export function PatientProfilePage() {
   });
 
   if (patient.isLoading) return <LoadingState label="Loading patient profile..." />;
-  if (patient.isError || !patient.data) return <ErrorState message="Unable to load this patient profile." />;
+  if (patient.isError || !patient.data) return <ErrorState error={patient.error} message="Unable to load this patient profile." onRetry={() => void patient.refetch()} retrying={patient.isFetching} />;
 
   const record = patient.data;
   const archived = Boolean(record.deletedAt || record.archiveStatus === 'ARCHIVED');
@@ -1549,7 +1544,7 @@ export function PatientProfilePage() {
             <FormField size="small" label={record.type === 'STUDENT' ? 'Program' : 'Department'} value={profileForm.programDepartment} onChange={(e) => setProfileForm({ ...profileForm, programDepartment: e.target.value })} disabled={!canEdit('programDepartment', userRole)} />
             {record.type === 'STUDENT' && <FormField size="small" type="number" label="Year level" value={profileForm.yearLevel} onChange={(e) => setProfileForm({ ...profileForm, yearLevel: e.target.value })} disabled={!canEdit('yearLevel', userRole)} />}
           </Box>
-          {saveProfile.isError && <Alert severity="error">Unable to save the patient information. Check the values and try again.</Alert>}
+          {saveProfile.isError && <Alert severity="error">{requestErrorMessage(saveProfile.error, 'Unable to save the patient information. Check the values and try again.')}</Alert>}
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
             <Button type="button" variant="outlined" onClick={() => setEditingProfile(false)}>Cancel</Button>
             <Button loading={saveProfile.isPending}><Save className="h-4 w-4" />Save changes</Button>

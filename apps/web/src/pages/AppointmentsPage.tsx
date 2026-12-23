@@ -1,9 +1,11 @@
+import { requestErrorMessage as getErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, Plus, X } from 'lucide-react';
+import { CalendarDays, Check, ExternalLink, Plus, UserX, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 import { useAuth } from '../hooks/useAuth';
 import { permissionsForRoles } from '../auth/authorization';
 import { DoctorSchedulesPanel } from './DoctorSchedulesPanel';
@@ -16,12 +18,17 @@ import { Card } from '../components/ui/card';
 import { EmptyState, ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import {
-  checkInAppointment,
+  cancelAppointment,
   createAppointment,
   getAppointments,
   getAppointmentDoctors,
   getDoctorAvailability,
+  getTodayAppointments,
+  markAppointmentNoShow,
+  openAppointmentVisit,
+  type Appointment,
   updateAppointmentStatus,
 } from '../services/api';
 
@@ -41,7 +48,9 @@ export function AppointmentsPage() {
     durationMins: '30',
   });
   const [checkInRedirectError, setCheckInRedirectError] = useState<string | null>(null);
-  const appointments = useQuery({ queryKey: ['appointments'], queryFn: () => getAppointments(), refetchInterval: 30_000 });
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancellationReason, setCancellationReason] = useState('');
+  const appointments = useQuery({ queryKey: ['appointments', 'today'], queryFn: getTodayAppointments, refetchInterval: 30_000 });
   const doctors = useQuery({ queryKey: ['appointment-doctors'], queryFn: getAppointmentDoctors });
   const duration = Number(form.durationMins);
   const validDuration = Number.isInteger(duration) && duration >= 10 && duration <= 240;
@@ -71,12 +80,12 @@ export function AppointmentsPage() {
     },
   });
   const updateStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: 'APPROVED' | 'CANCELLED' }) =>
+    mutationFn: ({ id, status }: { id: string; status: Appointment['status'] }) =>
       updateAppointmentStatus(id, status),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['appointments'] }); await queryClient.invalidateQueries({ queryKey: ['appointments-week'] }); await queryClient.invalidateQueries({ queryKey: ['doctor-availability'] }); },
   });
   const checkIn = useMutation({
-    mutationFn: (id: string) => checkInAppointment(id),
+    mutationFn: (id: string) => openAppointmentVisit(id),
     onSuccess: (result) => {
       if (!result.visit?.id) {
         setCheckInRedirectError('The appointment was checked in, but the visit record could not be opened. Refresh the page and try again.');
@@ -89,16 +98,25 @@ export function AppointmentsPage() {
       void queryClient.invalidateQueries({ queryKey: ['active-visits'] });
     },
   });
-  const getErrorMessage = (error: unknown, fallback = 'The appointment could not be checked in.') => {
-    const response = (error as { response?: { data?: { message?: string | string[] } } })?.response
-      ?.data?.message;
-    return Array.isArray(response)
-      ? response.join(', ')
-      : response || fallback;
-  };
+  const cancel = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => cancelAppointment(id, reason),
+    onSuccess: async () => {
+      setCancellingId(null);
+      setCancellationReason('');
+      await queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      await queryClient.invalidateQueries({ queryKey: ['appointments-week'] });
+    },
+  });
+  const noShow = useMutation({
+    mutationFn: (id: string) => markAppointmentNoShow(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      await queryClient.invalidateQueries({ queryKey: ['appointments-week'] });
+    },
+  });
 
   if (appointments.isLoading) return <LoadingState label="Loading appointments..." />;
-  if (appointments.isError) return <ErrorState message="Unable to load appointments." onRetry={() => void appointments.refetch()} retrying={appointments.isFetching} />;
+  if (appointments.isError) return <ErrorState error={appointments.error} message="Unable to load appointments." onRetry={() => void appointments.refetch()} retrying={appointments.isFetching} />;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -106,12 +124,12 @@ export function AppointmentsPage() {
       <MutationFeedback open={updateStatus.isSuccess} message="Appointment status updated." onClose={() => updateStatus.reset()} />
       <PageHeader
         eyebrow="Clinic scheduling"
-        title="Appointments"
-        description="Book and manage future clinic visits here."
+        title="Today's appointments"
+        description="Confirm arrivals, start or reopen the linked visit, and retain each appointment outcome with its clinical visit."
         action={
           <Badge variant="success">
             <CalendarDays size={14} />
-            {appointments.data?.length ?? 0} upcoming
+            {appointments.data?.length ?? 0} today
           </Badge>
         }
       />
@@ -145,7 +163,7 @@ export function AppointmentsPage() {
             value={form.patientId}
             onChange={(patientId) => setForm((current) => ({ ...current, patientId, scheduledAt: '' }))}
           />
-          <FormField select required size="small" label="Doctor" value={form.assignedToId} onChange={event => setForm({ ...form, assignedToId: event.target.value, date: '', scheduledAt: '' })}>
+          <FormField select required size="small" label="Doctor or dentist" value={form.assignedToId} onChange={event => setForm({ ...form, assignedToId: event.target.value, date: '', scheduledAt: '' })}>
             {(doctors.data || []).map(doctor => <MenuItem key={doctor.id} value={doctor.id}>{doctor.displayName}</MenuItem>)}
           </FormField>
           <FormField required size="small" type="month" label="Availability month" value={month} onChange={event => { setMonth(event.target.value); setForm({ ...form, date: '', scheduledAt: '' }); }} slotProps={{ inputLabel: { shrink: true } }} />
@@ -177,10 +195,10 @@ export function AppointmentsPage() {
             Schedule
           </Button>
         </Box>
-        {doctors.isError && <ErrorState message="Unable to load doctors." onRetry={() => void doctors.refetch()} />}
-        {doctors.data?.length === 0 && <Alert severity="info" sx={{ m: 2.5 }}>No active doctor accounts are available. A system administrator can set up the doctors’ accounts.</Alert>}
-        {availability.isError && <ErrorState message="Unable to load available times." onRetry={() => void availability.refetch()} />}
-        {form.assignedToId && !availability.isFetching && !availability.isError && !days.length && <Alert severity="info" sx={{ m: 2.5 }}>No available appointments for this doctor in the selected month. Check another month or enter the confirmed clinic hours under Doctor schedules.</Alert>}
+        {doctors.isError && <ErrorState error={doctors.error} message="Unable to load doctors." onRetry={() => void doctors.refetch()} />}
+        {doctors.data?.length === 0 && <Alert severity="info" sx={{ m: 2.5 }}>No active doctor or dentist accounts are available.</Alert>}
+        {availability.isError && <ErrorState error={availability.error} message="Unable to load available times." onRetry={() => void availability.refetch()} />}
+        {form.assignedToId && !availability.isFetching && !availability.isError && !days.length && <Alert severity="info" sx={{ m: 2.5 }}>No available appointments for this clinician in the selected month. Check another month or enter their clinic hours in the weekly schedule.</Alert>}
         {create.isError && (
           <Alert severity="error" sx={{ mx: 2.5, mb: 2 }}>
             {getErrorMessage(create.error, 'Unable to schedule appointment. The time may have just been booked; refresh available times and try again.')}
@@ -189,12 +207,12 @@ export function AppointmentsPage() {
       </Card>}
 
       <Card
-        title="Upcoming appointments"
-        description="Approve pending requests, then check in approved patients when they arrive to start their clinic visit."
+        title="Today's handoff and history"
+        description="Each row keeps the appointment outcome and its linked clinic visit together."
       >
-        {checkIn.isError && (
+        {(checkIn.isError || cancel.isError || noShow.isError) && (
           <Alert severity="error" sx={{ mx: 2.5, mt: 2 }}>
-            {getErrorMessage(checkIn.error)}
+            {getErrorMessage(checkIn.error || cancel.error || noShow.error, 'Unable to update this appointment.')}
           </Alert>
         )}
       {checkInRedirectError && <Alert severity="warning" sx={{ mx: 2.5, mt: 2 }}>{checkInRedirectError}</Alert>}
@@ -216,6 +234,7 @@ export function AppointmentsPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusChip state={appointment.status} />
+                  {appointment.visits?.[0] && <StatusChip state={appointment.visits[0].status} />}
                   {canManage && appointment.status === 'PENDING' && (
                     <>
                       <Button
@@ -229,15 +248,32 @@ export function AppointmentsPage() {
                       </Button>
                       <Button
                         variant="secondary"
-                        onClick={() =>
-                          updateStatus.mutate({ id: appointment.id, status: 'CANCELLED' })
-                        }
+                        onClick={() => setCancellingId(appointment.id)}
                       >
                         <X className="h-4 w-4" />
                         Cancel
                       </Button>
                     </>
                   )}
+                  {canManage && appointment.status === 'APPROVED' && (
+                    <>
+                      <Button variant="secondary" onClick={() => updateStatus.mutate({ id: appointment.id, status: 'CONFIRMED' })}>
+                        <Check className="h-4 w-4" /> Confirm
+                      </Button>
+                      <Button variant="secondary" onClick={() => setCancellingId(appointment.id)}><X className="h-4 w-4" /> Cancel</Button>
+                    </>
+                  )}
+                  {canManage && appointment.status === 'CONFIRMED' && (
+                    <>
+                      <Button variant="secondary" onClick={() => setCancellingId(appointment.id)}><X className="h-4 w-4" /> Cancel</Button>
+                      <Button variant="secondary" onClick={() => noShow.mutate(appointment.id)} disabled={noShow.isPending}><UserX className="h-4 w-4" /> No-show</Button>
+                    </>
+                  )}
+                  {appointment.visits?.[0] ? (
+                    <Button variant="secondary" onClick={() => navigate(`/clinic/visits/${appointment.visits![0].id}`)}>
+                      <ExternalLink className="h-4 w-4" /> Open visit
+                    </Button>
+                  ) : null}
                   {(appointment.status === 'APPROVED' || appointment.status === 'CONFIRMED') && (
                     <Button
                       onClick={() => {
@@ -257,6 +293,13 @@ export function AppointmentsPage() {
           <EmptyState title="No upcoming appointments" description="Use the scheduling form above to book the next clinic appointment." />
         )}
       </Card>
+      <ConfirmDialog open={Boolean(cancellingId)} onClose={() => setCancellingId(null)}
+        title="Cancel appointment" description="This records the cancellation in the appointment history. No clinic visit will be started."
+        maxWidth="sm" cancelLabel="Keep appointment" confirmLabel="Cancel appointment" variant="danger"
+        isConfirmLoading={cancel.isPending} allowCancelWhileLoading actionsClassName="mt-4 flex justify-end gap-2"
+        onConfirm={() => cancellingId && cancel.mutate({ id: cancellingId, reason: cancellationReason.trim() || undefined })}>
+        <TextField fullWidth autoFocus multiline minRows={3} label="Cancellation reason" value={cancellationReason} onChange={(event) => setCancellationReason(event.target.value)} helperText="Optional, but helpful for the patient record." />
+      </ConfirmDialog>
     </Box>
   );
 }

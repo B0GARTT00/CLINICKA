@@ -1,5 +1,6 @@
 node_modules
 dist
+.dev-dist/
 coverage
 
 # Secrets. Only *.example templates are tracked; real .env files are never

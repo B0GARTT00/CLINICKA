@@ -18,6 +18,7 @@ export class CreateVisitDto {
   @IsOptional()
   @IsDateString()
   visitDate?: string;
+
 }
 
 export class UpdateVisitStatusDto {

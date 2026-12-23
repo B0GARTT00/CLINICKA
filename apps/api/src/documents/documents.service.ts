@@ -23,7 +23,8 @@ export class DocumentsService {
     if (!patient) throw new NotFoundException('Patient not found.');
     const content = Buffer.from(upload.contentBase64, 'base64');
     if (!validateDocumentContent(upload.mimeType, content)) {
-      throw new BadRequestException(`File must be a valid PDF, JPEG, or PNG and no larger than ${MAX_PRIVATE_DOCUMENT_BYTES / 1024 / 1024} MB.`);
+      throw new BadRequestException(`File must be a valid PDF, JPEG, or PNG and no larger than ${MAX_PRIVATE_DOCUMENT_BYTES / 1024 / 1024} MB.`,
+        { cause: { code: 'FILE_UPLOAD_REJECTED' } });
     }
     const extension = DOCUMENT_MIME_TYPES.get(upload.mimeType)!;
     const storageKey = `${prefix}/${randomUUID()}${extension}`;

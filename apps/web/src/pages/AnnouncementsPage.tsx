@@ -1,160 +1,200 @@
+import { requestErrorMessage as errorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Megaphone, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Box, MenuItem, Typography } from '@mui/material';
-import { Badge } from '../components/ui/Badge';
-import { StatusChip } from '../components/ui/StatusChip';
+import { permissionsForRoles } from '../auth/authorization';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
-import { createAnnouncement, getAnnouncements, publishAnnouncement } from '../services/api';
+import { StatusChip } from '../components/ui/StatusChip';
+import { useAuth } from '../hooks/useAuth';
+import {
+  archiveAnnouncement, createAnnouncement, getAcademicCatalog, getAnnouncementHistory, getAnnouncements,
+  publishAnnouncement, setAnnouncementRead, updateAnnouncement, type Announcement,
+} from '../services/api';
+
+const emptyForm = { title: '', body: '', audience: 'ALL', departmentId: '', programId: '', scheduledAt: '', expiresAt: '' };
+const audiences = ['ALL', 'STUDENT', 'FACULTY_STAFF', 'CLINIC_STAFF'];
+const eventLabels: Record<string, string> = {
+  ANNOUNCEMENT_CREATED: 'Created', ANNOUNCEMENT_PUBLISHED: 'Published', UPDATE: 'Edited', ARCHIVE: 'Archived',
+};
+const displayDate = (date: string) => new Date(date).toLocaleString('en-PH', { timeZone: 'Asia/Manila' });
+const clinicInput = (date?: string | null) => date ? new Date(new Date(date).getTime() + 8 * 3_600_000).toISOString().slice(0, 19) : '';
+const fromClinicInput = (date: string) => date ? new Date(date + '+08:00').toISOString() : null;
 
 export function AnnouncementsPage() {
+  const { user } = useAuth();
+  const canManage = permissionsForRoles(user?.roles ?? []).has('announcements.manage');
+  const [publisherView, setPublisherView] = useState(true);
+  const manage = canManage && publisherView;
   const queryClient = useQueryClient();
-  const announcements = useQuery({ queryKey: ['announcements'], queryFn: getAnnouncements });
-  const [form, setForm] = useState({ title: '', body: '', audience: 'ALL' });
-  const create = useMutation({
-    mutationFn: () => createAnnouncement(form),
-    onSuccess: () => {
-      setForm({ title: '', body: '', audience: 'ALL' });
-      void queryClient.invalidateQueries({ queryKey: ['announcements'] });
+  const [form, setForm] = useState(emptyForm);
+  const [editing, setEditing] = useState<Announcement | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const announcements = useQuery({
+    queryKey: ['announcements', manage ? 'management' : 'inbox'],
+    queryFn: () => getAnnouncements(manage),
+    refetchInterval: 30_000,
+  });
+  const catalog = useQuery({ queryKey: ['academic-catalog'], queryFn: getAcademicCatalog, enabled: manage });
+  const history = useQuery({
+    queryKey: ['announcements', 'history', historyId],
+    queryFn: () => getAnnouncementHistory(historyId!),
+    enabled: manage && Boolean(historyId),
+  });
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['announcements'] }),
+    queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  ]);
+  const save = useMutation({
+    mutationFn: () => {
+      const data = {
+        title: form.title.trim(), body: form.body.trim(), audience: form.audience,
+        departmentId: form.departmentId || null, programId: form.programId || null,
+        scheduledAt: editing?.publishedAt ? editing.scheduledAt : fromClinicInput(form.scheduledAt),
+        expiresAt: fromClinicInput(form.expiresAt),
+      };
+      return editing ? updateAnnouncement(editing.id, data) : createAnnouncement(data);
+    },
+    onSuccess: async () => {
+      setFeedback(editing ? 'Announcement updated.' : form.scheduledAt ? 'Announcement scheduled.' : 'Announcement draft saved.');
+      setEditing(null);
+      setForm(emptyForm);
+      await refresh();
     },
   });
-  const publish = useMutation({
-    mutationFn: (id: string) => publishAnnouncement(id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['announcements'] }),
+  const action = useMutation({
+    mutationFn: async (request: { id: string; kind: 'publish' | 'archive' | 'read'; read?: boolean }) => {
+      if (request.kind === 'publish') return publishAnnouncement(request.id);
+      if (request.kind === 'archive') return archiveAnnouncement(request.id);
+      return setAnnouncementRead(request.id, Boolean(request.read));
+    },
+    onSuccess: async (_, request) => {
+      if (request.kind === 'publish') setFeedback('Announcement published and sent to the selected users.');
+      if (request.kind === 'archive') {
+        setFeedback('Announcement archived.');
+        if (editing?.id === request.id) { setEditing(null); setForm(emptyForm); }
+      }
+      await refresh();
+    },
   });
-  if (announcements.isLoading) return <LoadingState label="Loading announcements..." />;
-  if (announcements.isError) return <ErrorState message="Unable to load announcements." />;
-  return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <MutationFeedback open={create.isSuccess} message="Announcement draft saved. Publish it when you are ready to notify the selected audience." onClose={() => create.reset()} />
-      <MutationFeedback open={publish.isSuccess} message="Announcement published and sent to the selected users as a notification." onClose={() => publish.reset()} />
-      <PageHeader
-        eyebrow="Communication"
-        title="Announcements"
-        description="Publish clinic schedules, reminders, and health updates."
-        action={
-          <Badge variant="neutral">
-            <Megaphone size={14} />
-            {announcements.data?.length ?? 0} messages
-          </Badge>
-        }
-      />
-      <Card
-        title="Create announcement"
-        description="Announcements are visible to the selected audience after publishing."
-      >
-        <Box
-          component="form"
-          sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: 2.5 }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            create.mutate();
-          }}
-        >
-          <FormField
-            required
-            fullWidth
-            size="small"
-            label="Title"
-            value={form.title}
-            onChange={(event) => setForm({ ...form, title: event.target.value })}
-          />
-          <FormField
-            required
-            fullWidth
-            multiline
-            minRows={4}
-            label="Message"
-            value={form.body}
-            onChange={(event) => setForm({ ...form, body: event.target.value })}
-          />
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: { xs: 'column', sm: 'row' },
-              alignItems: { sm: 'center' },
-              gap: 1.5,
-            }}
-          >
-            <FormField
-              select
-              size="small"
-              label="Audience"
-              value={form.audience}
-              onChange={(event) => setForm({ ...form, audience: event.target.value })}
-              sx={{ width: { xs: '100%', sm: 220 } }}
-            >
-              {['ALL', 'STUDENT', 'FACULTY_STAFF', 'CLINIC_STAFF'].map((audience) => (
-                <MenuItem key={audience} value={audience}>
-                  {audience.replaceAll('_', ' ')}
-                </MenuItem>
-              ))}
-            </FormField>
-            <Button type="submit" loading={create.isPending}>
-              <Megaphone className="h-4 w-4" />
-              Save draft
-            </Button>
-          </Box>
-          {create.isError && (
-            <Alert severity="error">
-              Unable to save the announcement. Review the title, message, and audience.
-            </Alert>
-          )}
+
+  function edit(item: Announcement) {
+    setEditing(item);
+    setForm({
+      title: item.title, body: item.body, audience: item.audience,
+      departmentId: item.departmentId ?? '', programId: item.programId ?? '',
+      scheduledAt: clinicInput(item.scheduledAt), expiresAt: clinicInput(item.expiresAt),
+    });
+    save.reset();
+  }
+
+  const departments = catalog.data ?? [];
+  const programs = departments.filter((item) => !form.departmentId || item.id === form.departmentId).flatMap((item) => item.programs);
+  const targetingLocked = Boolean(editing?.publishedAt);
+  return <Box sx={{ display: 'grid', gap: 3 }}>
+    <PageHeader title="Announcements" eyebrow="Communication" action={canManage &&
+      <Button variant="secondary" onClick={() => { action.reset(); setPublisherView(!publisherView); }}>
+        {manage ? 'View inbox' : 'Manage announcements'}
+      </Button>} />
+    <MutationFeedback open={Boolean(feedback)} message={feedback} onClose={() => setFeedback('')} />
+    {manage && <Card title={editing ? 'Edit announcement' : 'Create announcement'}>
+      <Box component="form" sx={{ display: 'grid', gap: 2, p: 2.5 }} onSubmit={(event) => {
+        event.preventDefault();
+        if (!save.isPending && form.title.trim() && form.body.trim()) save.mutate();
+      }}>
+        <FormField required label="Title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+        <FormField required multiline minRows={4} label="Message" value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} />
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: 'repeat(3, minmax(0, 1fr))' } }}>
+          <FormField select label="Audience" disabled={targetingLocked} value={form.audience} onChange={(event) => {
+            const audience = event.target.value;
+            setForm({ ...form, audience, programId: ['ALL', 'STUDENT'].includes(audience) ? form.programId : '' });
+          }}>
+            {audiences.map((item) => <MenuItem key={item} value={item}>{item.replaceAll('_', ' ')}</MenuItem>)}
+          </FormField>
+          <FormField select label="Department" disabled={targetingLocked || !catalog.isSuccess} value={form.departmentId}
+            onChange={(event) => setForm({ ...form, departmentId: event.target.value, programId: '' })}>
+            <MenuItem value="">Any department</MenuItem>
+            {departments.map((item) => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}
+            {form.departmentId && !departments.some((item) => item.id === form.departmentId) && <MenuItem value={form.departmentId}>Unavailable department</MenuItem>}
+          </FormField>
+          <FormField select label="Program" disabled={targetingLocked || !catalog.isSuccess || !['ALL', 'STUDENT'].includes(form.audience)}
+            value={form.programId} onChange={(event) => setForm({ ...form, programId: event.target.value })}>
+            <MenuItem value="">Any program</MenuItem>
+            {programs.map((item) => <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>)}
+            {form.programId && !programs.some((item) => item.id === form.programId) && <MenuItem value={form.programId}>Unavailable program</MenuItem>}
+          </FormField>
         </Box>
-      </Card>
-      <Card title="Announcement history" description="Draft and published clinic communications.">
-        {publish.isError && <Alert severity="error" sx={{ m: 2.5, mb: 0 }}>The announcement could not be published. Refresh the page and try again.</Alert>}
-        {announcements.data?.length ? (
-          <Box>
-            {announcements.data.map((announcement) => (
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: { xs: 'column', sm: 'row' },
-                  alignItems: { sm: 'center' },
-                  justifyContent: 'space-between',
-                  gap: 2,
-                  px: 2.5,
-                  py: 2,
-                  borderBottom: 1,
-                  borderColor: 'divider',
-                  '&:last-child': { borderBottom: 0 },
-                }}
-                key={announcement.id}
-              >
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                    {announcement.title}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    {announcement.body}
-                  </Typography>
-                  <Typography variant="caption" color="text.disabled">
-                    Audience: {announcement.audience.replaceAll('_', ' ')}
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <StatusChip state={announcement.publishedAt ? 'PUBLISHED' : 'DRAFT'} />
-                  {!announcement.publishedAt && (
-                    <Button variant="secondary" onClick={() => publish.mutate(announcement.id)}>
-                      <Send className="h-4 w-4" />
-                      Publish
-                    </Button>
-                  )}
-                </Box>
-              </Box>
-            ))}
+        {catalog.isError && <Alert severity="warning" action={<Button onClick={() => void catalog.refetch()}>Retry</Button>}>{errorMessage(catalog.error, 'Department and program options could not be loaded.')}</Alert>}
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' } }}>
+          <Box sx={{ display: 'grid', gap: 0.5 }}>
+            <Typography component="label" htmlFor="announcement-publish-at" variant="body2">Publish at (Philippine time)</Typography>
+            <FormField id="announcement-publish-at" type="datetime-local" label="Publish at (Philippine time)" hideLabel
+              disabled={targetingLocked} value={form.scheduledAt} slotProps={{ htmlInput: { step: 1 } }}
+              onChange={(event) => setForm({ ...form, scheduledAt: event.target.value })} />
           </Box>
-        ) : (
-          <Typography sx={{ p: 2.5 }} variant="body2" color="text.secondary">
-            No announcements yet.
-          </Typography>
-        )}
-      </Card>
-    </Box>
-  );
+          <Box sx={{ display: 'grid', gap: 0.5 }}>
+            <Typography component="label" htmlFor="announcement-expires-at" variant="body2">Expires at (Philippine time)</Typography>
+            <FormField id="announcement-expires-at" type="datetime-local" label="Expires at (Philippine time)" hideLabel
+              value={form.expiresAt} slotProps={{ htmlInput: { step: 1 } }}
+              onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} />
+          </Box>
+        </Box>
+        {save.isError && <Alert severity="error">{errorMessage(save.error, 'Unable to save the announcement.')}</Alert>}
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          <Button type="submit" loading={save.isPending}>
+            {editing ? 'Save changes' : form.scheduledAt ? 'Schedule publication' : 'Save draft'}
+          </Button>
+          {editing && <Button variant="secondary" onClick={() => { setEditing(null); setForm(emptyForm); save.reset(); }}>Cancel edit</Button>}
+        </Box>
+      </Box>
+    </Card>}
+    <Card title={manage ? 'Announcement history' : 'Inbox'}>
+      {action.isError && <Alert severity="error" sx={{ m: 2 }}>{errorMessage(action.error, 'Unable to update the announcement.')}</Alert>}
+      {announcements.isLoading && <LoadingState label="Loading announcements..." />}
+      {announcements.isError && <ErrorState error={announcements.error} message="Unable to load announcements." onRetry={() => void announcements.refetch()} />}
+      {announcements.isSuccess && !announcements.data.length && <Typography sx={{ p: 2.5 }}>No announcements yet.</Typography>}
+      {announcements.data?.map((item) => {
+        const state = item.lifecycle ?? (item.publishedAt ? 'PUBLISHED' : 'DRAFT');
+        const department = departments.find((entry) => entry.id === item.departmentId);
+        const program = departments.flatMap((entry) => entry.programs).find((entry) => entry.id === item.programId);
+        return <Box key={item.id} sx={{ p: 2.5, borderTop: 1, borderColor: 'divider' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>{item.title}</Typography>
+            <StatusChip state={manage ? state : item.read ? 'READ' : 'UNREAD'} />
+          </Box>
+          <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</Typography>
+          <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
+            {manage && <Typography variant="caption">Audience {item.audience.replaceAll('_', ' ')}
+              {item.departmentId && ` · ${department?.name ?? 'Unavailable department'}`}
+              {item.programId && ` · ${program?.name ?? 'Unavailable program'}`}</Typography>}
+            {item.scheduledAt && manage && <Typography variant="caption">Scheduled {displayDate(item.scheduledAt)}</Typography>}
+            {item.publishedAt && <Typography variant="caption">Published {displayDate(item.publishedAt)}</Typography>}
+            {item.expiresAt && <Typography variant="caption">Expires {displayDate(item.expiresAt)}</Typography>}
+          </Box>
+          <Box sx={{ mt: 1.5, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {manage ? <>
+              {(state === 'DRAFT' || state === 'SCHEDULED') && <Button variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ id: item.id, kind: 'publish' })}>{state === 'SCHEDULED' ? 'Publish now' : 'Publish'}</Button>}
+              {state !== 'ARCHIVED' && <>
+                <Button variant="secondary" onClick={() => edit(item)}>Edit</Button>
+                <Button variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ id: item.id, kind: 'archive' })}>Archive</Button>
+              </>}
+              <Button variant="secondary" aria-expanded={historyId === item.id} onClick={() => setHistoryId(historyId === item.id ? null : item.id)}>History</Button>
+            </> : <Button variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ id: item.id, kind: 'read', read: !item.read })}>Mark as {item.read ? 'unread' : 'read'}</Button>}
+          </Box>
+          {manage && historyId === item.id && <Box sx={{ mt: 2 }}>
+            {history.isLoading && <LoadingState label="Loading history..." />}
+            {history.isError && <ErrorState error={history.error} message="Unable to load history." onRetry={() => void history.refetch()} />}
+            {history.isSuccess && !history.data.length && <Typography variant="body2">No activity recorded.</Typography>}
+            {history.data?.map((entry) => <Typography key={entry.id} variant="body2">
+              {eventLabels[entry.action] ?? entry.action} · {displayDate(entry.createdAt)}{entry.actor && ` · ${entry.actor.displayName}`}
+            </Typography>)}
+          </Box>}
+        </Box>;
+      })}
+    </Card>
+  </Box>;
 }

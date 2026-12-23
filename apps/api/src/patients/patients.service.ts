@@ -1,3 +1,4 @@
+import { DuplicateRecordException } from '../common/filters/duplicate-record.exception';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ArchiveStatus, PatientType, Prisma, AuditAction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -38,9 +39,9 @@ export class PatientsService {
             ] },
             select: { id: true },
           });
-          if (possibleMatch) throw new ConflictException(this.duplicateMessage(dto.email, studentId, employeeId));
+          if (possibleMatch) throw new DuplicateRecordException(this.duplicateMessage(dto.email, studentId, employeeId));
           if (dto.email && await tx.user.findUnique({ where: { email: dto.email }, select: { id: true } })) {
-            throw new ConflictException('An account already uses this email. Review the account before adding a patient manually.');
+            throw new DuplicateRecordException('An account already uses this email. Review the account before adding a patient manually.');
           }
           const patient = await tx.patient.create({
             data: {
@@ -55,7 +56,7 @@ export class PatientsService {
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code) && attempt < 2) continue;
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException(this.duplicateMessage(dto.email, studentId, employeeId));
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new DuplicateRecordException(this.duplicateMessage(dto.email, studentId, employeeId));
         throw error;
       }
     }
@@ -81,7 +82,7 @@ export class PatientsService {
         },
         select: { id: true },
       });
-      if (duplicate) throw new ConflictException(this.duplicateMessage(dto.email, studentId, employeeId));
+      if (duplicate) throw new DuplicateRecordException(this.duplicateMessage(dto.email, studentId, employeeId));
       return await this.prisma.$transaction(async (transaction) => {
         await transaction.patient.update({ where: { id }, data: patientData });
         if (type === PatientType.STUDENT && (studentId || existing.studentProfile)) {
@@ -103,7 +104,7 @@ export class PatientsService {
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException(this.duplicateMessage(dto.email, dto.studentId, dto.employeeId));
+        throw new DuplicateRecordException(this.duplicateMessage(dto.email, dto.studentId, dto.employeeId));
       }
       throw error;
     }

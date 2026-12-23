@@ -1,3 +1,5 @@
+import { PatientSummary } from '../components/ui/PatientSummary';
+import { RequestError, requestErrorMessage as errorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ClipboardPlus, Save, XCircle } from 'lucide-react';
 import { useState } from 'react';
@@ -12,17 +14,12 @@ import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { ErrorState, LoadingState, MutationFeedback } from '../components/ui/States';
 import { StatusChip } from '../components/ui/StatusChip';
-import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useAuth } from '../hooks/useAuth';
 import { createConsultation, getClinicVisit, getPatient, recordVitalSigns, updateVisitStatus } from '../services/api';
 
 const blankVitals = { temperatureC: '', systolicBp: '', diastolicBp: '', pulseRate: '', respiratoryRate: '', oxygenSaturation: '', heightCm: '', weightKg: '' };
 const blankPrescription = { medicineName: '', dosage: '', frequency: '', duration: '' };
-
-function errorMessage(error: unknown, fallback: string) {
-  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
-  return Array.isArray(message) ? message.join(', ') : message || fallback;
-}
 
 function newlineItems(value: string) {
   return value.split('\n').map((description) => description.trim()).filter(Boolean).map((description) => ({ description }));
@@ -55,17 +52,17 @@ export function ClinicVisitPage() {
   const saveVitals = useMutation({
     mutationFn: () => {
       const values = Object.fromEntries(Object.entries(vitals).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]));
-      if (!Object.keys(values).length) throw new Error('Record at least one vital-sign observation.');
-      if (values.systolicBp !== undefined && values.diastolicBp !== undefined && values.systolicBp <= values.diastolicBp) throw new Error('Systolic BP must be higher than diastolic BP.');
+      if (!Object.keys(values).length) throw new RequestError('VALIDATION_FAILED', 'Record at least one vital-sign observation.');
+      if (values.systolicBp !== undefined && values.diastolicBp !== undefined && values.systolicBp <= values.diastolicBp) throw new RequestError('VALIDATION_FAILED', 'Systolic BP must be higher than diastolic BP.');
       return recordVitalSigns(id, values);
     },
     onSuccess: async () => { setVitals(blankVitals); setValidation(null); await refresh(); },
   });
   const saveConsultation = useMutation({
     mutationFn: () => {
-      if (!consultation.assessment.trim() || !consultation.plan.trim()) throw new Error('Assessment and follow-up instructions are required for a consultation note.');
+      if (!consultation.assessment.trim() || !consultation.plan.trim()) throw new RequestError('VALIDATION_FAILED', 'Assessment and follow-up instructions are required for a consultation note.');
       const items = [...prescriptions, prescription].filter((item) => item.medicineName.trim() || item.dosage.trim() || item.frequency.trim());
-      if (items.some((item) => !item.medicineName.trim() || !item.dosage.trim() || !item.frequency.trim())) throw new Error('Each prescription needs a medicine, dosage, and frequency.');
+      if (items.some((item) => !item.medicineName.trim() || !item.dosage.trim() || !item.frequency.trim())) throw new RequestError('VALIDATION_FAILED', 'Each prescription needs a medicine, dosage, and frequency.');
       return createConsultation(id, {
         subjective: consultation.subjective || undefined,
         objective: consultation.objective || undefined,
@@ -83,7 +80,7 @@ export function ClinicVisitPage() {
   const cancel = useMutation({ mutationFn: () => updateVisitStatus(id, 'CANCELLED', cancellationReason.trim()), onSuccess: async () => { setCancelOpen(false); setCancellationReason(''); await refresh(); } });
 
   if (visit.isLoading) return <LoadingState label="Loading clinic visit..." />;
-  if (visit.isError || !visit.data) return <ErrorState message="Unable to load this clinic visit." onRetry={() => void visit.refetch()} retrying={visit.isFetching} />;
+  if (visit.isError || !visit.data) return <ErrorState error={visit.error} message="Unable to load this clinic visit." onRetry={() => void visit.refetch()} retrying={visit.isFetching} />;
 
   const current = visit.data;
   const isTerminal = current.status === 'COMPLETED' || current.status === 'CANCELLED';
@@ -114,7 +111,7 @@ export function ClinicVisitPage() {
 
     <Card title="Patient summary" description="Use this summary to confirm you are documenting the correct patient.">
       <Box sx={{ p: 2.5, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1.3fr 1fr 1fr' }, gap: 2 }}>
-        <Box><Typography variant="h6">{current.patient.firstName} {current.patient.lastName}</Typography><Typography variant="body2" color="text.secondary">{current.patient.patientNumber}</Typography><Typography sx={{ mt: 1.5 }} variant="body2"><b>Chief complaint:</b> {current.chiefComplaint || 'Not recorded'}</Typography></Box>
+        <PatientSummary patient={current.patient} nameVariant="h6" detailVariant="body2"><Typography sx={{ mt: 1.5 }} variant="body2"><b>Chief complaint:</b> {current.chiefComplaint || 'Not recorded'}</Typography></PatientSummary>
         <Box><Typography variant="subtitle2">Allergies</Typography><Typography variant="body2" color="text.secondary">{patient.data?.allergies?.filter((item) => item.isActive).map((item) => item.allergen).join(', ') || 'None recorded'}</Typography></Box>
         <Box><Typography variant="subtitle2">Active conditions</Typography><Typography variant="body2" color="text.secondary">{patient.data?.conditions?.filter((item) => item.isActive).map((item) => item.name).join(', ') || 'None recorded'}</Typography></Box>
       </Box>
@@ -156,6 +153,14 @@ export function ClinicVisitPage() {
 
     {canChangeStatus && !isTerminal && <Card title="Close visit" description="Completion locks the record. Cancellation requires a reason and also locks the record."><Box sx={{ p: 2.5, display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}><Button onClick={tryComplete} loading={complete.isPending}>Complete visit</Button><Button variant="danger" onClick={() => setCancelOpen(true)}><XCircle size={16} /> Cancel visit</Button>{completeBlocked && <Typography variant="caption" color="text.secondary">Completion requires consultation status, vital signs, and a consultation note.</Typography>}</Box></Card>}
 
-    <Modal open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel clinic visit" description="This closes the visit and prevents further clinical entries." maxWidth="sm"><Box sx={{ display: 'grid', gap: 2 }}><TextField required autoFocus multiline minRows={3} label="Cancellation reason" value={cancellationReason} onChange={(event) => setCancellationReason(event.target.value)} error={cancel.isError || (!cancellationReason.trim() && validation === 'A cancellation reason is required.')} helperText="Required for the patient record and audit history." /><Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}><Button variant="secondary" onClick={() => setCancelOpen(false)}>Keep visit open</Button><Button variant="danger" loading={cancel.isPending} onClick={() => { if (!cancellationReason.trim()) { setValidation('A cancellation reason is required.'); return; } cancel.mutate(); }}>Cancel visit</Button></Box></Box></Modal>
+    <ConfirmDialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel clinic visit"
+      description="This closes the visit and prevents further clinical entries." maxWidth="sm"
+      cancelLabel="Keep visit open" confirmLabel="Cancel visit" variant="danger" isConfirmLoading={cancel.isPending}
+      allowCancelWhileLoading actionsClassName="mt-4 flex justify-end gap-2"
+      onConfirm={() => { if (!cancellationReason.trim()) { setValidation('A cancellation reason is required.'); return; } cancel.mutate(); }}>
+      <TextField fullWidth required autoFocus multiline minRows={3} label="Cancellation reason" value={cancellationReason}
+        onChange={(event) => setCancellationReason(event.target.value)} error={cancel.isError || (!cancellationReason.trim() && validation === 'A cancellation reason is required.')}
+        helperText="Required for the patient record and audit history." />
+    </ConfirmDialog>
   </Box>;
 }

@@ -6,6 +6,7 @@ import { APPOINTMENT_CAPACITY_POLICY, CapacityChecker } from './capacity/capacit
 import { AppointmentStateMachine } from './state-machine/appointment-state-machine';
 import { DoctorAvailabilityService, scheduleConflict } from './doctor-availability.service';
 import { AppointmentRangeQueryDto, CreateAppointmentDto } from './dto';
+import { notifyPatient } from '../communications/clinic-notifications';
 
 /**
  * AppointmentsService
@@ -80,12 +81,24 @@ export class AppointmentsService {
       where: {
         ...(end ? { scheduledAt: { gte: start, lt: end } } : { scheduledAt: { gte: start } }),
         ...(doctorId ? { assignedToId: doctorId } : {}),
-        status: { notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW, AppointmentStatus.COMPLETED, AppointmentStatus.RESCHEDULED] },
+        ...(range.includeHistory
+          ? {}
+          : { status: { notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW, AppointmentStatus.COMPLETED, AppointmentStatus.RESCHEDULED] } }),
       },
-      include: { patient: true, assignedTo: { select: { id: true, displayName: true } } },
+      include: {
+        patient: true,
+        assignedTo: { select: { id: true, displayName: true } },
+        visits: { select: { id: true, visitDate: true, status: true } },
+      },
       orderBy: { scheduledAt: 'asc' },
       take: end ? 500 : 100,
     });
+  }
+
+  /** Today's complete appointment handoff, including linked visit outcomes. */
+  today(doctorId?: string) {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
+    return this.upcoming(doctorId, { from: date, to: date, includeHistory: true });
   }
 
   async updateStatus(id: string, status: AppointmentStatus, actorId: string) {
@@ -112,6 +125,18 @@ export class AppointmentsService {
     if (doctorId) {
       const appointment = await this.prisma.appointment.findFirst({ where: { id, assignedToId: doctorId }, select: { id: true } });
       if (!appointment) throw new NotFoundException('Appointment not found.');
+    }
+    // Returning the existing link makes the handoff safe to retry: a nurse can
+    // always open the visit created by an earlier check-in instead of receiving
+    // a duplicate-visit error.
+    const existingVisit = await this.prisma.clinicVisit.findFirst({
+      where: { appointmentId: id },
+      select: { id: true },
+    });
+    if (existingVisit) {
+      const appointment = await this.prisma.appointment.findUnique({ where: { id }, select: { id: true, status: true } });
+      if (!appointment) throw new NotFoundException('Appointment not found.');
+      return { appointment, visit: existingVisit, previousStatus: appointment.status, timestamp: new Date() };
     }
     return this.stateMachine.checkIn(id, actorId);
   }
@@ -185,9 +210,10 @@ export class AppointmentsService {
         include: { patient: true, assignedTo: { select: { id: true, displayName: true } } },
       });
       const updatedOriginal = await transaction.appointment.update({
-        where: { id },
+        where: { id, status: appointment.status },
         data: { status: AppointmentStatus.RESCHEDULED },
       });
+      await notifyPatient(transaction, appointment.patientId, 'APPOINTMENT_RESCHEDULED', newAppointment.id, newScheduledAt);
       return { newAppointment, updatedOriginal };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(scheduleConflict);
 
@@ -218,13 +244,7 @@ export class AppointmentsService {
       throw new BadRequestException('Cannot cancel a rescheduled appointment.');
     }
 
-    const updated = await this.prisma.appointment.update({
-      where: { id },
-      data: { status: AppointmentStatus.CANCELLED, cancellationReason: reason },
-    });
-
-    await this.audit.record(actorId, AuditAction.APPOINTMENT_STATUS_CANCELLED, 'Appointment', id);
-    return updated;
+    return this.stateMachine.transition(id, AppointmentStatus.CANCELLED, actorId, { cancellationReason: reason });
   }
 
   async markNoShow(id: string, actorId: string) {

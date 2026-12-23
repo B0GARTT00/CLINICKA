@@ -28,6 +28,18 @@ export class CreateRequirementDto {
   deadline?: string;
 }
 
+export class UpdateRequirementDto {
+  @IsOptional() @IsString() name?: string;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() applicableTo?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) departmentIds?: string[];
+  @IsOptional() @IsArray() @IsString({ each: true }) programIds?: string[];
+  @IsOptional() @IsArray() @IsInt({ each: true }) @Min(1, { each: true }) yearLevels?: number[];
+  @IsOptional() @IsString() academicYearId?: string;
+  @IsOptional() @IsString() semesterId?: string | null;
+  @IsOptional() @IsDateString() deadline?: string | null;
+}
+
 export class CreateSubmissionDto {
   @IsString()
   requirementId!: string;

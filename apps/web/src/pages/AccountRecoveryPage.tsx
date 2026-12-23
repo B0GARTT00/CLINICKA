@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { ArrowRight, CheckCircle2, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { completePasswordReset, requestPasswordReset } from '../services/api';
+import { requestErrorMessage } from '../services/request-errors';
 
 const institutionalEmail = /^[^@\s]+@brokenshire\.edu\.ph$/i;
 
@@ -46,7 +47,7 @@ export function ForgotPasswordPage() {
     if (!institutionalEmail.test(email)) return setError('Use your @brokenshire.edu.ph email.');
     setBusy(true);
     try { setMessage((await requestPasswordReset(email)).message); }
-    catch { setMessage('Password-reset email delivery is temporarily unavailable. Contact the clinic administrator for account recovery.'); }
+    catch (failure) { setError(requestErrorMessage(failure, 'Unable to request a password reset. Contact the clinic administrator for account recovery.')); }
     finally { setBusy(false); }
   }
 
@@ -82,7 +83,7 @@ export function ResetPasswordPage() {
     if (password !== confirm) return setError('Passwords do not match.');
     setBusy(true);
     try { setMessage((await completePasswordReset(token, password)).message); }
-    catch { setError('This password reset link is invalid or expired. Request a new one.'); }
+    catch (failure) { setError(requestErrorMessage(failure, 'Unable to reset the password. Try again or request a new link.')); }
     finally { setBusy(false); }
   }
 

@@ -30,7 +30,7 @@ export function AuditLogsPage() {
   });
   if (logs.isLoading) return <LoadingState label="Loading audit logs..." />;
   if (logs.isError)
-    return <ErrorState message="Unable to load audit logs. Administrator access is required." />;
+    return <ErrorState error={logs.error} message="Unable to load audit logs. Administrator access is required." onRetry={() => void logs.refetch()} retrying={logs.isFetching} />;
 
   const columns = [
     { field: 'createdAt', header: 'Time', width: '180px', render: (row: AuditLogRow) => (

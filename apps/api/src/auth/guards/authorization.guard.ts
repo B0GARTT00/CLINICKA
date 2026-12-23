@@ -37,7 +37,7 @@ export class AuthorizationGuard implements CanActivate {
     ]);
     const temporaryExpiresAt = context.switchToHttp().getRequest<AuthenticatedRequest>().user?.temporaryExpiresAt;
     if (temporaryExpiresAt && new Date(temporaryExpiresAt) <= new Date()) {
-      throw new ForbiddenException('This temporary clinician account has expired.');
+      throw new ForbiddenException('This temporary clinician account has expired.', { cause: { code: 'TEMPORARY_ACCESS_EXPIRED' } });
     }
     const requiredPermissions = this.reflector.getAllAndOverride<Permission[]>(PERMISSIONS_KEY, [
       context.getHandler(),
@@ -62,7 +62,7 @@ export class AuthorizationGuard implements CanActivate {
     }
 
     if (missing.length) {
-      throw new ForbiddenException(`You do not have permission to perform this action: requires ${missing.join(' and ')}.`);
+      throw new ForbiddenException(`You do not have permission to perform this action: requires ${missing.join(' and ')}.`, { cause: { code: 'PERMISSION_DENIED' } });
     }
 
     return true;

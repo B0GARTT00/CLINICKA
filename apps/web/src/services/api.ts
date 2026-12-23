@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type { ApiEnvelope, ApiHealth, AuthSession } from '@clinicka/types';
+import { RequestError } from './request-errors';
 
 export type Patient = {
   id: string;
@@ -119,6 +120,35 @@ const REFRESH_TOKEN_KEY = 'clinicka.refreshToken';
 export const SESSION_CLEARED_EVENT = 'clinicka:session-cleared';
 export const EMAIL_VERIFIED_EVENT_KEY = 'clinicka:email-verified';
 export const SERVER_FORBIDDEN_EVENT = 'clinicka:server-forbidden';
+const publicAuthPaths = new Set([
+  '/auth/login', '/auth/signup', '/auth/verify-email', '/auth/resend-verification',
+  '/auth/academic-catalog', '/auth/password-reset/request', '/auth/password-reset/complete',
+  '/auth/clinician-tickets/redeem', '/auth/clinician-invitations/complete',
+]);
+let refreshInFlight: { token: string; promise: Promise<AuthSession> } | undefined;
+let lastRotation: { previousAccess: string | null; access: string } | undefined;
+
+function refreshOnce(token: string) {
+  if (refreshInFlight?.token === token) return refreshInFlight.promise;
+  const previousAccess = getAccessToken();
+  const promise = refreshSession(token).then((session) => {
+    // A logout or another sign-in may have replaced this session during refresh.
+    if (getRefreshToken() === token) {
+      setSession(session);
+      lastRotation = { previousAccess, access: session.accessToken };
+    }
+    return session;
+  }).finally(() => {
+    if (refreshInFlight?.promise === promise) refreshInFlight = undefined;
+  });
+  refreshInFlight = { token, promise };
+  return promise;
+}
+
+function expireSession(): never {
+  clearSession('expired');
+  throw new RequestError('SESSION_EXPIRED', 'Your session expired. Sign in again.');
+}
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api/v1',
@@ -135,28 +165,47 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+    const data = error.response?.data;
+    if (data instanceof Blob && data.type.includes('json') && data.size <= 64 * 1024) {
+      try { error.response.data = JSON.parse(await data.text()); } catch { /* Use the HTTP status if the body is unavailable. */ }
+    }
+    if (!originalRequest || publicAuthPaths.has(originalRequest.url?.split('?')[0])) throw error;
     if (error.response?.status === 403) {
-      window.dispatchEvent(new CustomEvent(SERVER_FORBIDDEN_EVENT, { detail: { url: originalRequest?.url } }));
+      const code = error.response.data?.code;
+      if (code === 'PERMISSION_DENIED' || code === 'TEMPORARY_ACCESS_EXPIRED') {
+        window.dispatchEvent(new CustomEvent(SERVER_FORBIDDEN_EVENT, { detail: { error } }));
+      }
       throw error;
     }
-    if (error.response?.status !== 401 || originalRequest._retry) throw error;
+    if (error.response?.status !== 401) throw error;
 
-    originalRequest._retry = true;
-    const refreshToken = getRefreshToken();
-    if (!refreshToken) {
-      clearSession();
+    const accessToken = getAccessToken();
+    const sentAuthorization = originalRequest.headers.Authorization;
+    if (!accessToken && sentAuthorization) throw error;
+    if (originalRequest._retry) {
+      if (accessToken && sentAuthorization === `Bearer ${accessToken}`) expireSession();
       throw error;
     }
-
-    try {
-      const session = await refreshSession(refreshToken);
-      setSession(session);
-      originalRequest.headers.Authorization = `Bearer ${session.accessToken}`;
+    // A concurrent request may already have refreshed this access token.
+    if (accessToken && sentAuthorization && sentAuthorization !== `Bearer ${accessToken}`) {
+      if (lastRotation?.access !== accessToken || sentAuthorization !== `Bearer ${lastRotation.previousAccess}`) throw error;
+      originalRequest._retry = true;
       return api(originalRequest);
+    }
+    const refreshToken = getRefreshToken();
+    if (!refreshToken) expireSession();
+
+    let session: AuthSession;
+    try {
+      session = await refreshOnce(refreshToken);
     } catch (refreshError) {
-      clearSession();
+      if (axios.isAxiosError(refreshError) && [401, 403].includes(refreshError.response?.status ?? 0)
+        && getRefreshToken() === refreshToken) expireSession();
       throw refreshError;
     }
+    if (getAccessToken() !== session.accessToken) throw error;
+    originalRequest._retry = true;
+    return api(originalRequest);
   },
 );
 
@@ -316,16 +365,24 @@ export async function getPatientDocuments(patientId: string) {
   return response.data;
 }
 
-export async function uploadPatientDocument(patientId: string, file: File, expiresAt?: string) {
-  if (!['application/pdf', 'image/png', 'image/jpeg'].includes(file.type)) throw new Error('Choose a PDF, PNG, or JPEG file.');
-  if (file.size === 0 || file.size > 5 * 1024 * 1024) throw new Error('Files must be no larger than 5 MB.');
+async function readPrivateUpload(file: File) {
+  if (!['application/pdf', 'image/png', 'image/jpeg'].includes(file.type)) {
+    throw new RequestError('FILE_UPLOAD_REJECTED', 'This file type is unsupported.');
+  }
+  if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+    throw new RequestError('FILE_UPLOAD_REJECTED', 'The file is empty or exceeds the upload limit.');
+  }
   const contentBase64 = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-    reader.onerror = () => reject(new Error('The selected file could not be read.'));
+    reader.onerror = () => reject(new RequestError('FILE_UPLOAD_REJECTED', 'The selected file could not be read.'));
     reader.readAsDataURL(file);
   });
-  return (await api.post<PatientDocument>(`/patients/${patientId}/documents`, { filename: file.name, mimeType: file.type, contentBase64, expiresAt: expiresAt || undefined })).data;
+  return { filename: file.name, mimeType: file.type, contentBase64 };
+}
+
+export async function uploadPatientDocument(patientId: string, file: File, expiresAt?: string) {
+  return (await api.post<PatientDocument>(`/patients/${patientId}/documents`, { ...await readPrivateUpload(file), expiresAt: expiresAt || undefined })).data;
 }
 
 export async function deletePrivateDocument(id: string) { return (await api.delete(`/documents/${id}`)).data; }
@@ -347,6 +404,8 @@ export type ClinicVisit = {
   notes?: string | null;
   cancellationReason?: string | null;
   status: 'OPEN' | 'IN_CONSULTATION' | 'COMPLETED' | 'CANCELLED';
+  appointmentId?: string | null;
+  appointment?: Pick<Appointment, 'id' | 'scheduledAt' | 'purpose' | 'status'> | null;
   patient: Pick<Patient, 'id' | 'patientNumber' | 'firstName' | 'lastName'>;
   vitalSigns?: { id: string; temperatureC?: number | string | null; systolicBp?: number | null; diastolicBp?: number | null; pulseRate?: number | null; respiratoryRate?: number | null; oxygenSaturation?: number | null; heightCm?: number | string | null; weightKg?: number | string | null; recordedAt?: string }[];
   consultations?: { id: string; createdAt?: string; subjective?: string | null; objective?: string | null; assessment?: string | null; plan?: string | null; diagnoses?: { id: string; description: string }[]; treatments?: { id: string; description: string }[]; prescriptions?: { id: string; instructions?: string | null; items: { id: string; medicineName: string; dosage: string; frequency: string; duration?: string | null }[] }[] }[];
@@ -405,10 +464,16 @@ export type Appointment = {
   status: 'PENDING' | 'APPROVED' | 'CONFIRMED' | 'CHECKED_IN' | 'RESCHEDULED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
   assignedTo?: { id: string; displayName: string } | null;
   patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'>;
+  visits?: Pick<ClinicVisit, 'id' | 'visitDate' | 'status' | 'cancellationReason'>[];
 };
 
-export async function getAppointments(params?: { from: string; to: string }) {
+export async function getAppointments(params?: { from: string; to: string; includeHistory?: boolean }) {
   const response = await api.get<Appointment[]>('/appointments', { params });
+  return response.data;
+}
+
+export async function getTodayAppointments() {
+  const response = await api.get<Appointment[]>('/appointments/today');
   return response.data;
 }
 
@@ -434,6 +499,19 @@ export async function checkInAppointment(id: string) {
   return response.data;
 }
 
+export async function openAppointmentVisit(id: string) {
+  const response = await api.post<AppointmentCheckIn>(`/appointments/${id}/visit`);
+  return response.data;
+}
+
+export async function cancelAppointment(id: string, reason?: string) {
+  return (await api.post(`/appointments/${id}/cancel`, { reason })).data;
+}
+
+export async function markAppointmentNoShow(id: string) {
+  return (await api.post(`/appointments/${id}/no-show`)).data;
+}
+
 export type HealthRequirement = {
   id: string;
   name: string;
@@ -443,6 +521,8 @@ export type HealthRequirement = {
   departmentIds?: string[] | null;
   programIds?: string[] | null;
   yearLevels?: number[] | null;
+  academicYearId?: string;
+  semesterId?: string | null;
   _count?: { submissions: number };
 };
 
@@ -453,7 +533,7 @@ export type RequirementSubmission = {
   notes?: string | null;
   document?: { id: string; filename: string; mimeType: string; sizeBytes: number; isPrivate: boolean } | null;
   reviewer?: { displayName: string } | null;
-  requirement: Pick<HealthRequirement, 'name'>;
+  requirement: Pick<HealthRequirement, 'name'> & { id?: string };
   patient: Pick<Patient, 'patientNumber' | 'firstName' | 'lastName'>;
 };
 
@@ -470,9 +550,21 @@ export async function createRequirement(data: {
   return response.data;
 }
 
+export async function updateRequirement(id: string, data: Partial<{
+  name: string; description: string; applicableTo: string; academicYearId: string; semesterId: string | null;
+  deadline: string | null; departmentIds: string[]; programIds: string[]; yearLevels: number[];
+}>) {
+  return (await api.patch<HealthRequirement>(`/requirements/${id}`, data)).data;
+}
+
 export async function getRequirementSubmissions() {
   const response = await api.get<RequirementSubmission[]>('/evidence/submissions');
   return response.data;
+}
+
+export type RequirementSubmissionHistory = { from: string | null; to: string; actorId: string; timestamp: string; notes?: string };
+export async function getRequirementSubmissionHistory(id: string) {
+  return (await api.get<RequirementSubmissionHistory[]>(`/evidence/submissions/${id}/history`)).data;
 }
 
 export async function reviewRequirementSubmission(id: string, status: 'VERIFIED' | 'REJECTED', notes?: string) {
@@ -481,17 +573,9 @@ export async function reviewRequirementSubmission(id: string, status: 'VERIFIED'
 }
 
 export async function submitRequirementEvidence(requirementId: string, file: File, expiresAt?: string) {
-  const contentBase64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.readAsDataURL(file);
-  });
   const response = await api.post<RequirementSubmission>('/evidence/submissions', {
     requirementId,
-    filename: file.name,
-    mimeType: file.type,
-    contentBase64,
+    ...await readPrivateUpload(file),
     expiresAt: expiresAt || undefined,
   });
   return response.data;
@@ -647,6 +731,20 @@ export async function getDentalRecords() {
   return response.data;
 }
 
+type DentalDashboardPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'patientNumber'>;
+export type DentistDashboardSummary = {
+  today: string;
+  appointments: (Pick<Appointment, 'id' | 'scheduledAt' | 'purpose' | 'status'> & { patient: DentalDashboardPatient })[];
+  records: (Pick<DentalRecord, 'id' | 'examinedAt' | 'oralCondition' | 'plaqueLevel' | 'recommendation'
+    | 'fillingCount' | 'extractionCount' | 'hasGingivitis' | 'hasPeriodontitis' | 'needsOralProphylaxis'> & { patient: DentalDashboardPatient })[];
+  certificates: { id: string; issuedAt: string; sentAt: string | null; purpose: string; type: string; patient: DentalDashboardPatient }[];
+  followUps: { id: string; dueAt: string | null; kind: 'CERTIFICATE' | 'WAIVER' | 'TREATMENT'; patient: DentalDashboardPatient }[];
+};
+
+export async function getDentistDashboard() {
+  return (await api.get<DentistDashboardSummary>('/dental-records/dashboard')).data;
+}
+
 export async function createDentalRecord(data: CreateDentalRecordInput) {
   const response = await api.post<DentalRecord>('/dental-records', data);
   return response.data;
@@ -686,7 +784,22 @@ export async function createEmergency(data: { patientId: string; occurredAt: str
   return response.data;
 }
 
-export type Announcement = { id: string; title: string; body: string; audience: string; publishedAt?: string | null; expiresAt?: string | null };
+export type AnnouncementInput = {
+  title: string;
+  body: string;
+  audience: string;
+  scheduledAt?: string | null;
+  expiresAt?: string | null;
+  departmentId?: string | null;
+  programId?: string | null;
+};
+export type Announcement = AnnouncementInput & {
+  id: string;
+  publishedAt?: string | null;
+  lifecycle?: 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'EXPIRED' | 'ARCHIVED';
+  read?: boolean;
+};
+export type AnnouncementEvent = { id: string; action: string; createdAt: string; actor?: { displayName: string } | null };
 /** Mirrors the active CommunicationsController notification contract. */
 export type Notification = {
   id: string;
@@ -698,12 +811,12 @@ export type Notification = {
   metadata?: { href?: string; entityId?: string } | null;
 };
 
-export async function getAnnouncements() {
-  const response = await api.get<Announcement[]>('/announcements');
+export async function getAnnouncements(history = false) {
+  const response = await api.get<Announcement[]>('/announcements', { params: history ? { history: true } : undefined });
   return response.data;
 }
 
-export async function createAnnouncement(data: { title: string; body: string; audience: string; expiresAt?: string }) {
+export async function createAnnouncement(data: AnnouncementInput) {
   const response = await api.post<Announcement>('/announcements', data);
   return response.data;
 }
@@ -711,6 +824,22 @@ export async function createAnnouncement(data: { title: string; body: string; au
 export async function publishAnnouncement(id: string) {
   const response = await api.post<Announcement>(`/announcements/${id}/publish`);
   return response.data;
+}
+
+export async function updateAnnouncement(id: string, data: AnnouncementInput) {
+  return (await api.patch<Announcement>(`/announcements/${id}`, data)).data;
+}
+
+export async function archiveAnnouncement(id: string) {
+  return (await api.post<Announcement>(`/announcements/${id}/archive`)).data;
+}
+
+export async function getAnnouncementHistory(id: string) {
+  return (await api.get<AnnouncementEvent[]>(`/announcements/${id}/history`)).data;
+}
+
+export async function setAnnouncementRead(id: string, read: boolean) {
+  return (await api.patch<{ read: boolean }>(`/announcements/${id}/read`, { read })).data;
 }
 
 export async function getNotifications() {
@@ -745,16 +874,7 @@ export type ClinicConversation = {
 };
 
 async function messageAttachment(file?: File | null) {
-  if (!file) return undefined;
-  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) throw new Error('Choose a PDF, JPEG, or PNG file.');
-  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('Attachments must be between 1 byte and 5 MB.');
-  const contentBase64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.readAsDataURL(file);
-  });
-  return { filename: file.name, mimeType: file.type, contentBase64 };
+  return file ? readPrivateUpload(file) : undefined;
 }
 
 export async function getConversations() {
@@ -919,16 +1039,38 @@ export async function getAuditLogs(action?: string, entity?: string, entityId?: 
 }
 
 export type MedicineBatchState = 'AVAILABLE' | 'EXPIRING_SOON' | 'EXPIRED' | 'DEPLETED';
-export type Medicine = { id: string; name: string; genericName?: string | null; dosageForm: string; unit: string; reorderLevel: number; stock: number; totalStock: number; expiredStock: number; stockState: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK'; lowStock: boolean; batches: { id: string; batchNumber: string; quantity: number; expiresAt: string; state: MedicineBatchState; dispensable: boolean }[] };
+export type MedicineBatch = { id: string; batchNumber: string; quantity: number; expiresAt: string; supplier?: string | null; state: MedicineBatchState; dispensable: boolean };
+export type Medicine = { id: string; name: string; genericName?: string | null; brand?: string | null; category?: string | null; dosageForm: string; unit: string; reorderLevel: number; stock: number; totalStock: number; expiredStock: number; stockState: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK'; lowStock: boolean; batches: MedicineBatch[] };
 
 export async function getMedicines() {
   const response = await api.get<Medicine[]>('/inventory/medicines');
   return response.data;
 }
 
-export async function createMedicine(data: { name: string; genericName?: string; dosageForm: string; unit: string; reorderLevel: number }) {
+export async function createMedicine(data: { name: string; genericName?: string; brand?: string; category?: string; dosageForm: string; unit: string; reorderLevel: number }) {
   const response = await api.post<Medicine>('/inventory/medicines', data);
   return response.data;
+}
+
+export async function updateMedicineInventory(id: string, data: { category?: string | null; reorderLevel?: number }) {
+  return (await api.patch<Medicine>(`/inventory/medicines/${id}`, data)).data;
+}
+
+export type StockAdjustmentType = 'ADJUSTMENT' | 'DAMAGED' | 'LOST' | 'EXPIRED';
+export async function adjustMedicineStock(id: string, data: { type: StockAdjustmentType; quantity: number; expectedQuantity: number; reason: string }) {
+  return (await api.post(`/inventory/batches/${id}/adjust`, data)).data;
+}
+
+export type InventoryReconciliation = {
+  batchId: string; medicineId: string; medicine: string; batchNumber: string; quantity: number; ledgerQuantity: number; difference: number;
+};
+export async function getInventoryReconciliation() {
+  return (await api.get<InventoryReconciliation[]>('/inventory/reconciliation')).data;
+}
+export async function reconcileMedicineStock(id: string, data: {
+  countedQuantity: number; expectedQuantity: number; expectedLedgerQuantity: number; reason: string;
+}) {
+  return (await api.post(`/inventory/batches/${id}/reconcile`, data)).data;
 }
 
 export async function stockInMedicine(data: { medicineId: string; batchNumber: string; expiresAt: string; quantity: number; supplier?: string }) {
@@ -942,11 +1084,12 @@ export type InventoryTransaction = {
   quantity: number;
   reason?: string | null;
   actorId?: string | null;
+  actor?: { displayName: string } | null;
   createdAt: string;
   medicineBatch: { id: string; batchNumber: string; medicine: Pick<Medicine, 'id' | 'name' | 'genericName' | 'unit'> };
 };
 
-export async function getInventoryTransactions(filters: { type?: string; medicineId?: string; search?: string; from?: string; to?: string } = {}) {
+export async function getInventoryTransactions(filters: { type?: string; medicineId?: string; batchId?: string; search?: string; from?: string; to?: string; page?: number } = {}) {
   const response = await api.get<InventoryTransaction[]>('/inventory/transactions', { params: filters });
   return response.data;
 }
@@ -964,16 +1107,18 @@ export async function createDispensation(data: { patientId: string; clinicVisitI
 }
 
 export function setSession(session: AuthSession) {
+  lastRotation = undefined;
   localStorage.setItem(ACCESS_TOKEN_KEY, session.accessToken);
   localStorage.setItem(REFRESH_TOKEN_KEY, session.refreshToken);
   localStorage.setItem('clinicka.user', JSON.stringify(session.user));
 }
 
-export function clearSession() {
+export function clearSession(reason?: 'expired') {
+  lastRotation = undefined;
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem('clinicka.user');
-  window.dispatchEvent(new Event(SESSION_CLEARED_EVENT));
+  window.dispatchEvent(new CustomEvent(SESSION_CLEARED_EVENT, { detail: reason }));
 }
 
 export function getAccessToken() {

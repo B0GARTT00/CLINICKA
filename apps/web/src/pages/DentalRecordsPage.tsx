@@ -1,3 +1,6 @@
+import { RecordCard } from '../components/ui/RecordCard';
+import { PatientSummary } from '../components/ui/PatientSummary';
+import { requestErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Checkbox, FormControlLabel, MenuItem, Box, Typography, Alert } from '@mui/material';
 import { Plus, Stethoscope, Trash2 } from 'lucide-react';
@@ -6,7 +9,7 @@ import { PatientPicker } from '../components/PatientPicker';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { ErrorState, LoadingState } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { createDentalRecord, getDentalRecords } from '../services/api';
@@ -45,10 +48,14 @@ export function DentalRecordsPage() {
       waiverSignedAt: form.waiverSignedAt || undefined,
       formMetadata: { formCode: 'DENTAL-PATIENT-RECORD', sourceRevision: 'paper reference', digitalRevision: '2026-10-06' },
     }),
-    onSuccess: () => { setForm(emptyForm); void queryClient.invalidateQueries({ queryKey: ['dental-records'] }); },
+    onSuccess: () => {
+      setForm(emptyForm);
+      void queryClient.invalidateQueries({ queryKey: ['dental-records'] });
+      void queryClient.invalidateQueries({ queryKey: ['dentist-dashboard'] });
+    },
   });
   if (records.isLoading) return <LoadingState label="Loading dental records..." />;
-  if (records.isError) return <ErrorState message="Unable to load dental records." />;
+  if (records.isError) return <ErrorState error={records.error} message="Unable to load dental records." onRetry={() => void records.refetch()} retrying={records.isFetching} />;
   const toggle = (key: keyof typeof form) => (_event: unknown, checked: boolean) => setForm({ ...form, [key]: checked });
   return <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
     <PageHeader eyebrow="Health records" title="Dental records" description="Record odontogram findings, treatment needs, oral condition, clearance, and waivers." action={<Badge variant="neutral"><Stethoscope size={14} />{records.data?.length ?? 0} records</Badge>} />
@@ -96,11 +103,11 @@ export function DentalRecordsPage() {
         <FormField multiline minRows={2} label="Remarks / treatment details" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
         {form.recommendation === 'SIGNED_WAIVER' && <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' } }}><FormField size="small" label="Waiver signed by" value={form.waiverSignedBy} onChange={(e) => setForm({ ...form, waiverSignedBy: e.target.value })} /><FormField size="small" type="date" shrinkLabel label="Waiver signed date" value={form.waiverSignedAt} onChange={(e) => setForm({ ...form, waiverSignedAt: e.target.value })} /><FormField size="small" type="date" shrinkLabel label="Treatment promised by" value={form.waiverDueAt} onChange={(e) => setForm({ ...form, waiverDueAt: e.target.value })} /></Box>}
         <Box><Button disabled={!form.patientId || !form.examinedAt || save.isPending}><Plus className="h-4 w-4" />Save dental record</Button></Box>
-        {save.isError && <Alert severity="error">Unable to save this dental record. Review the required fields.</Alert>}
+        {save.isError && <Alert severity="error">{requestErrorMessage(save.error, 'Unable to save this dental record. Review the required fields.')}</Alert>}
       </Box>
     </Card>
     <Card title="Dental examination history" description="Most recent examinations first.">
-      {records.data?.length ? records.data.map((record) => <Box key={record.id} sx={{ px: 2.5, py: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}><Typography variant="body2" sx={{ fontWeight: 700 }}>{record.patient.firstName} {record.patient.lastName}</Typography><Typography variant="caption" color="text.secondary">{record.patient.patientNumber} · {new Date(record.examinedAt).toLocaleDateString()} · {record.oralCondition?.replaceAll('_', ' ') || 'Condition not recorded'} · {record.recommendation?.replaceAll('_', ' ') || 'No recommendation'}</Typography></Box>) : <Typography sx={{ p: 2.5 }} variant="body2" color="text.secondary">No dental records yet.</Typography>}
+      {records.data?.length ? records.data.map((record) => <RecordCard key={record.id}><PatientSummary patient={record.patient} detail={<>{new Date(record.examinedAt).toLocaleDateString()} · {record.oralCondition?.replaceAll('_', ' ') || 'Condition not recorded'} · {record.recommendation?.replaceAll('_', ' ') || 'No recommendation'}</>} /></RecordCard>) : <EmptyState inline title="No dental records yet." />}
     </Card>
   </Box>;
 }

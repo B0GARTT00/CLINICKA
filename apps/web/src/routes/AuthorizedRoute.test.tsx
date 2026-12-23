@@ -22,11 +22,11 @@ describe('AuthorizedRoute', () => {
     expect(screen.getByText('Protected workflow')).toBeInTheDocument();
   });
 
-  it.each(['STUDENT', 'ADMINISTRATOR'] as const)('redirects unauthorized %s accounts to their dashboard', (role) => {
+  it.each(['STUDENT', 'ADMINISTRATOR'] as const)('explains denied access to %s accounts', (role) => {
     renderRoute('/inventory/medicines', [role]);
     expect(screen.queryByText('Protected workflow')).not.toBeInTheDocument();
-    expect(screen.getByText('Dashboard landing')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Access restricted' })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('You don’t have access to this page.');
+    expect(screen.getByRole('link', { name: 'Return to dashboard' })).toHaveAttribute('href', '/dashboard');
   });
 });
 

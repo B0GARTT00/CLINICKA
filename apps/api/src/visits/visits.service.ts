@@ -76,6 +76,7 @@ export class VisitsService {
             items: { include: { medicineBatch: { include: { medicine: true } } } },
           },
         },
+        appointment: { select: { id: true, scheduledAt: true, purpose: true, status: true, cancellationReason: true } },
       },
     });
     if (!visit) throw new NotFoundException('Clinic visit not found.');

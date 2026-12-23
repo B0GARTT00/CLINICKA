@@ -1,4 +1,7 @@
+import { RecordCard } from '../components/ui/RecordCard';
+import { PatientSummary } from '../components/ui/PatientSummary';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { requestErrorMessage } from '../services/request-errors';
 import { ClipboardCheck, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Avatar, Box, Typography } from '@mui/material';
@@ -6,7 +9,7 @@ import { PatientPicker } from '../components/PatientPicker';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { ErrorState, LoadingState } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import { FormField } from '../components/ui/FormField';
 import { PageHeader } from '../components/ui/PageHeader';
 import { createScreening, getScreenings } from '../services/api';
@@ -30,7 +33,7 @@ export function ScreeningsPage() {
     },
   });
   if (screenings.isLoading) return <LoadingState label="Loading screening records..." />;
-  if (screenings.isError) return <ErrorState message="Unable to load screening records." />;
+  if (screenings.isError) return <ErrorState error={screenings.error} message="Unable to load screening records." onRetry={() => void screenings.refetch()} retrying={screenings.isFetching} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <PageHeader
@@ -108,7 +111,7 @@ export function ScreeningsPage() {
           </Box>
           {save.isError && (
             <Alert severity="error" sx={{ gridColumn: '1 / -1' }}>
-              Unable to save this screening. Review the required fields and date.
+              {requestErrorMessage(save.error, 'Unable to save this screening. Review the required fields and date.')}
             </Alert>
           )}
         </Box>
@@ -117,44 +120,20 @@ export function ScreeningsPage() {
         {screenings.data?.length ? (
           <Box>
             {screenings.data.map((record) => (
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 2,
-                  px: 2.5,
-                  py: 2,
-                  borderBottom: 1,
-                  borderColor: 'divider',
-                  '&:last-child': { borderBottom: 0 },
-                }}
-                key={record.id}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                  <Avatar
+              <RecordCard key={record.id}
+                icon={<Avatar
                     sx={{ width: 36, height: 36, bgcolor: 'primary.50', color: 'primary.main' }}
                   >
                     <ClipboardCheck size={18} />
-                  </Avatar>
-                  <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                      {record.patient.firstName} {record.patient.lastName}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {record.patient.patientNumber} · {record.screeningType} ·{' '}
-                      {new Date(record.screenedAt).toLocaleDateString()}
-                    </Typography>
-                  </Box>
-                </Box>
-                <Badge variant="neutral">{record.result}</Badge>
-              </Box>
+                  </Avatar>}
+                action={<Badge variant="neutral">{record.result}</Badge>}>
+                <PatientSummary patient={record.patient} detail={<>{record.screeningType} ·{' '}
+                      {new Date(record.screenedAt).toLocaleDateString()}</>} />
+              </RecordCard>
             ))}
           </Box>
         ) : (
-          <Typography sx={{ p: 2.5 }} variant="body2" color="text.secondary">
-            No screening records yet.
-          </Typography>
+          <EmptyState inline title="No screening records yet." />
         )}
       </Card>
     </Box>

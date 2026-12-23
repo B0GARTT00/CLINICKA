@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditAction, CertificateType, NotificationType, Prisma } from '@prisma/client';
 import { CreateCertificateDto } from './dto';
+import { notifyPatient } from '../communications/clinic-notifications';
 
 @Injectable()
 export class CertificatesService {
@@ -46,6 +47,7 @@ export class CertificatesService {
       },
       include: { patient: true, issuedBy: { select: { displayName: true } } },
       });
+      await notifyPatient(transaction, patient.id, 'MEDICAL_CERTIFICATE_ISSUED', created.id);
       return created;
     });
     await this.prisma.auditLog.create({ data: { actorId: issuerId, action: AuditAction.MEDICAL_CERTIFICATE_ISSUED, entity: 'MedicalCertificate', entityId: certificate.id } });
@@ -55,25 +57,30 @@ export class CertificatesService {
   async send(id: string, senderId: string) {
     const certificate = await this.prisma.medicalCertificate.findUnique({
       where: { id },
-      include: { patient: { include: { user: { select: { id: true } } } } },
+      include: { patient: { include: { user: { select: { id: true, status: true, deletedAt: true } } } } },
     });
     if (!certificate) throw new NotFoundException('Certificate not found.');
     if (certificate.sentAt) throw new ConflictException('Certificate has already been sent to the patient.');
-    if (!certificate.patient.user?.id) throw new BadRequestException('The patient does not have a linked portal account.');
+    const recipient = certificate.patient.user;
+    if (!recipient || recipient.status !== 'ACTIVE' || recipient.deletedAt) {
+      throw new BadRequestException('The patient does not have an active linked portal account.');
+    }
     const sentAt = new Date();
     const sent = await this.prisma.$transaction(async (transaction) => {
-      const updated = await transaction.medicalCertificate.update({
-        where: { id }, data: { sentAt, sentById: senderId },
-        include: { patient: true, issuedBy: { select: { displayName: true } } },
+      const claimed = await transaction.medicalCertificate.updateMany({
+        where: { id, sentAt: null }, data: { sentAt, sentById: senderId },
       });
+      if (!claimed.count) throw new ConflictException('Certificate has already been sent to the patient.');
       await transaction.notification.create({ data: {
-        userId: certificate.patient.user!.id,
+        userId: recipient.id,
         title: 'Medical certificate available',
-        body: `Your ${certificate.type.replaceAll('_', ' ').toLowerCase()} certificate is now available in your portal.`,
+        body: 'Your certificate is now available in your portal.',
         type: NotificationType.OTHER,
-        metadata: { href: '/my-certificates', entityId: certificate.id },
+        metadata: { href: '/my-certificates', entityId: certificate.id, event: 'MEDICAL_CERTIFICATE_SENT' },
       } });
-      return updated;
+      return transaction.medicalCertificate.findUniqueOrThrow({
+        where: { id }, include: { patient: true, issuedBy: { select: { displayName: true } } },
+      });
     });
     await this.prisma.auditLog.create({ data: { actorId: senderId, action: AuditAction.UPDATE, entity: 'MedicalCertificate', entityId: id, metadata: { event: 'MEDICAL_CERTIFICATE_SENT', sentAt: sentAt.toISOString() } } });
     return { ...sent, certificateNumber: `CLN-${sent.issuedAt.getFullYear()}-${sent.id.slice(0, 8).toUpperCase()}` };

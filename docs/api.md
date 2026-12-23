@@ -77,6 +77,7 @@ Except for health and the account-entry endpoints identified below, every endpoi
 | Method   | Path                                 | Purpose                                 |
 | -------- | ------------------------------------ | --------------------------------------- |
 | GET/POST | `/requirements`                      | List/create period-bound requirements   |
+| PATCH    | `/requirements/:id`                  | Update requirement applicability or deadline |
 | POST     | `/evidence/submissions`              | Submit own private requirement evidence |
 | GET      | `/evidence/submissions`              | Ownership-scoped or clinical listing    |
 | GET      | `/evidence/submissions/:id`          | Authorized submission detail            |
@@ -99,7 +100,11 @@ Except for health and the account-entry endpoints identified below, every endpoi
 | ------ | ------------------------------------------------------------ | ---------------------------------------------------- |
 | GET    | `/inventory/medicines`                                       | Stock and batch state                                |
 | POST   | `/inventory/medicines`                                       | Create medicine                                      |
+| PATCH  | `/inventory/medicines/:id`                                   | Update category and reorder threshold                |
 | POST   | `/inventory/stock-in`                                        | Record batch stock-in                                |
+| POST   | `/inventory/batches/:id/adjust`                              | Record signed adjustment or damaged/lost/expired stock |
+| GET    | `/inventory/reconciliation`                                  | Compare recorded batch stock with full ledger         |
+| POST   | `/inventory/batches/:id/reconcile`                           | Reconcile a physical count with the ledger            |
 | GET    | `/inventory/transactions`                                    | Filtered transaction history                         |
 | GET    | `/inventory/dispensing`                                      | Dispensation history                                 |
 | GET    | `/inventory/dispensing/exceptions`                           | Dispensing integrity exceptions                      |
@@ -108,6 +113,10 @@ Except for health and the account-entry endpoints identified below, every endpoi
 | GET    | `/announcements`                                             | Published items for all roles; drafts for publishers |
 | POST   | `/announcements`                                             | Draft announcement                                   |
 | POST   | `/announcements/:id/publish`                                 | Publish and notify selected audience                 |
+| PATCH  | `/announcements/:id`                                         | Edit announcement                                    |
+| POST   | `/announcements/:id/archive`                                 | Archive announcement                                 |
+| GET    | `/announcements/:id/history`                                 | Publisher lifecycle history                          |
+| PATCH  | `/announcements/:id/read`                                    | Set the caller's announcement read state             |
 | GET    | `/notifications`                                             | Current user's notifications                         |
 | POST   | `/notifications/read-all`                                    | Mark current user's notifications read               |
 | POST   | `/notifications/:id/read`                                    | Mark owned notification read                         |

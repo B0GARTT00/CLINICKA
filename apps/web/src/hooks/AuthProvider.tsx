@@ -16,10 +16,17 @@ function readStoredUser() {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => readStoredUser());
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
-    const handleSessionCleared = () => setUser(null);
-    const handleUserUpdated = (event: Event) => setUser((event as CustomEvent<AuthUser>).detail);
+    const handleSessionCleared = (event: Event) => {
+      setSessionExpired((event as CustomEvent).detail === 'expired');
+      setUser(null);
+    };
+    const handleUserUpdated = (event: Event) => {
+      setSessionExpired(false);
+      setUser((event as CustomEvent<AuthUser>).detail);
+    };
     window.addEventListener(SESSION_CLEARED_EVENT, handleSessionCleared);
     window.addEventListener('clinicka:user-updated', handleUserUpdated);
     return () => {
@@ -31,8 +38,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(() => ({
     user,
     isAuthenticated: Boolean(user),
+    sessionExpired,
     async login(email, password) {
       const session = await loginRequest(email, password);
+      setSessionExpired(false);
       setUser(session.user);
     },
     async signup(email, displayName, password, patientType, affiliation, verificationSessionId) {
@@ -42,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await logoutRequest();
       setUser(null);
     },
-  }), [user]);
+  }), [user, sessionExpired]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

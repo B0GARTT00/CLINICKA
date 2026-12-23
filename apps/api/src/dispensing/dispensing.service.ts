@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { InventoryTransactionType, AuditAction, Prisma } from '@prisma/client';
+import { InventoryTransactionType, AuditAction, NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DispensingValidator } from './validation/dispensing-validator';
@@ -60,9 +60,10 @@ export class DispensingService {
         );
       }
 
+      const now = new Date();
       for (const item of dto.items) {
         const changed = await transaction.medicineBatch.updateMany({
-          where: { id: item.medicineBatchId, quantity: { gte: item.quantity }, expiresAt: { gt: new Date() } },
+          where: { id: item.medicineBatchId, quantity: { gte: item.quantity }, expiresAt: { gt: now } },
           data: { quantity: { decrement: item.quantity } },
         });
         if (changed.count !== 1) {
@@ -90,6 +91,41 @@ export class DispensingService {
             reason: `Dispensed to ${patient.patientNumber}`,
             actorId,
           },
+        });
+      }
+
+      const dispensed = new Map<string, { name: string; reorderLevel: number; quantity: number }>();
+      for (const item of record.items) {
+        const medicine = item.medicineBatch.medicine;
+        const previous = dispensed.get(medicine.id)?.quantity ?? 0;
+        dispensed.set(medicine.id, { name: medicine.name, reorderLevel: medicine.reorderLevel, quantity: previous + item.quantity });
+      }
+      const lowStock = [];
+      for (const [medicineId, medicine] of dispensed) {
+        const remaining = await transaction.medicineBatch.aggregate({
+          where: { medicineId, expiresAt: { gt: now }, quantity: { gt: 0 } },
+          _sum: { quantity: true },
+        });
+        const stock = remaining._sum.quantity ?? 0;
+        if (stock <= medicine.reorderLevel && stock + medicine.quantity > medicine.reorderLevel) {
+          lowStock.push({ medicineId, name: medicine.name, stock });
+        }
+      }
+      if (lowStock.length) {
+        const recipients = await transaction.user.findMany({
+          where: {
+            status: 'ACTIVE', deletedAt: null,
+            roles: { some: { role: { name: { in: ['CLINIC_NURSE', 'CLINIC_STAFF'] } } } },
+          },
+          select: { id: true },
+        });
+        if (recipients.length) await transaction.notification.createMany({
+          data: lowStock.flatMap((medicine) => recipients.map(({ id: userId }) => ({
+            userId, type: NotificationType.SYSTEM,
+            title: 'Low medicine stock',
+            body: `${medicine.name} reached its reorder level. Available stock: ${medicine.stock}.`,
+            metadata: { event: 'MEDICINE_LOW_STOCK', href: '/inventory/medicines', entityId: medicine.medicineId },
+          }))),
         });
       }
 

@@ -38,8 +38,8 @@ describe('frontend route authorization policy', () => {
       expect(canAccessPath('/admin/academic-years', [role])).toBe(false);
     }
     expect(canAccessPath('/admin/academic-years', ['ADMINISTRATOR'])).toBe(true);
-    expect(canAccessPath('/announcements', ['STUDENT'])).toBe(false);
-    expect(canAccessPath('/announcements', ['FACULTY_STAFF'])).toBe(false);
+    expect(canAccessPath('/announcements', ['STUDENT'])).toBe(true);
+    expect(canAccessPath('/announcements', ['FACULTY_STAFF'])).toBe(true);
     expect(canAccessPath('/announcements', ['CLINIC_STAFF'])).toBe(true);
   });
 

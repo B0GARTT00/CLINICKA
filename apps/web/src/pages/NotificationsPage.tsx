@@ -5,7 +5,8 @@ import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { ErrorState, LoadingState } from '../components/ui/States';
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from '../services/api';
-import { Box, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
+import { requestErrorMessage } from '../services/request-errors';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useNavigate } from 'react-router-dom';
 
@@ -13,13 +14,18 @@ export function NotificationsPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: getNotifications });
+  const refreshReadState = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    queryClient.invalidateQueries({ queryKey: ['announcements', 'inbox'] }),
+  ]);
   const read = useMutation({
     mutationFn: (id: string) => markNotificationRead(id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: refreshReadState,
   });
-  const readAll = useMutation({ mutationFn: markAllNotificationsRead, onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }) });
+  const readAll = useMutation({ mutationFn: markAllNotificationsRead, onSuccess: refreshReadState });
   if (notifications.isLoading) return <LoadingState label="Loading notifications..." />;
-  if (notifications.isError) return <ErrorState message="Unable to load notifications." />;
+  if (notifications.isError) return <ErrorState error={notifications.error} message="Unable to load notifications."
+    onRetry={() => void notifications.refetch()} retrying={notifications.isFetching} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <PageHeader
@@ -29,6 +35,7 @@ export function NotificationsPage() {
         action={notifications.data?.some((item) => item.status === 'UNREAD') ? <Button variant="secondary" loading={readAll.isPending} onClick={() => readAll.mutate()}><Check className="h-4 w-4" /> Mark all read</Button> : undefined}
       />
       <Card title="Notification center" description="Unread notifications are highlighted.">
+        {(read.isError || readAll.isError) && <Alert severity="error">{requestErrorMessage(read.error ?? readAll.error, 'Unable to mark notifications as read.')}</Alert>}
         {notifications.data?.length ? (
           <Box>
             {notifications.data.map((notification) => (

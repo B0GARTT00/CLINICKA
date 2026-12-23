@@ -8,9 +8,11 @@ describe('CommunicationsService notification ownership', () => {
       findMany: jest.fn(),
     },
     notification: {
+      findMany: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
     },
+    user: { findFirst: jest.fn() },
     conversation: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -24,25 +26,37 @@ describe('CommunicationsService notification ownership', () => {
 
   it('shows only published announcements to ordinary readers', async () => {
     prisma.announcement.findMany.mockResolvedValue([]);
+    prisma.notification.findMany.mockResolvedValue([]);
+    prisma.user.findFirst.mockResolvedValue({
+      roles: [{ role: { name: 'STUDENT' } }],
+      patient: { deletedAt: null, studentProfile: { departmentId: 'department-1', programId: 'program-1' } },
+    });
 
-    await service.listAnnouncements();
+    await service.listAnnouncements('student-user');
 
     expect(prisma.announcement.findMany).toHaveBeenCalledWith({
-      where: { publishedAt: { not: null } },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      where: expect.objectContaining({
+        status: 'ACTIVE',
+        audience: { in: ['ALL', 'STUDENT'] },
+        publishedAt: { lte: expect.any(Date) },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
+        AND: [{ OR: [
+          { programId: null, OR: [{ departmentId: null }, { departmentId: { in: ['department-1'] } }] },
+          { programId: 'program-1', OR: [{ departmentId: null }, { departmentId: 'department-1' }] },
+        ] }],
+      }),
+      orderBy: { publishedAt: 'desc' },
     });
   });
 
   it('includes drafts in the publisher history', async () => {
     prisma.announcement.findMany.mockResolvedValue([]);
 
-    await service.listAnnouncements(true);
+    await service.listAnnouncements('publisher-user', true);
 
     expect(prisma.announcement.findMany).toHaveBeenCalledWith({
-      where: undefined,
+      where: {},
       orderBy: { createdAt: 'desc' },
-      take: 100,
     });
   });
 
@@ -91,17 +105,58 @@ describe('CommunicationsService notification ownership', () => {
   });
 });
 
+describe('Scheduled announcement publication', () => {
+  it('claims a due announcement once and sends only to the selected student affiliation', async () => {
+    const id = 'announcement-1';
+    const item = { id, audience: 'STUDENT', departmentId: 'department-1', programId: 'program-1', updatedAt: new Date() };
+    const tx = {
+      announcement: {
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(item),
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 'recipient-1' }]) },
+      notification: { createMany: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma = {
+      announcement: { findUnique: jest.fn().mockResolvedValue(item) },
+      $transaction: (operation: (client: typeof tx) => unknown) => operation(tx),
+    };
+    const service = new CommunicationsService(prisma as never, {} as never);
+
+    await service.publishAnnouncement(id, 'author', true);
+    await expect(service.publishAnnouncement(id, 'author', true)).rejects.toBeInstanceOf(ConflictException);
+
+    expect(tx.announcement.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id, publishedAt: null, scheduledAt: { lte: expect.any(Date) } }),
+    }));
+    expect(tx.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        roles: { some: { role: { name: { in: ['STUDENT'] } } } },
+        patient: { deletedAt: null, OR: [{ studentProfile: { departmentId: 'department-1', programId: 'program-1' } }] },
+      }),
+    }));
+    expect(tx.notification.createMany).toHaveBeenCalledTimes(1);
+    expect(tx.notification.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ userId: 'recipient-1', announcementId: id })],
+    });
+  });
+});
+
 
 describe('Secure conversation lifecycle', () => {
   const prisma = {
-    conversation: { findUnique: jest.fn(), findMany: jest.fn() },
-    conversationParticipant: { upsert: jest.fn() },
-    notification: { updateMany: jest.fn() },
+    conversation: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+    conversationParticipant: { upsert: jest.fn(), findMany: jest.fn() },
+    clinicMessage: { create: jest.fn() },
+    notification: { updateMany: jest.fn(), createMany: jest.fn() },
     auditLog: { create: jest.fn() },
+    $transaction: jest.fn(),
   };
   const service = new CommunicationsService(prisma as never, {} as never);
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation((operation: (client: typeof prisma) => unknown) => operation(prisma));
     prisma.conversation.findUnique.mockResolvedValue({
       id: 'thread', patientId: 'patient', status: 'OPEN', repliesEnabled: true,
       participants: [{ userId: 'patient-user' }],
@@ -132,5 +187,20 @@ describe('Secure conversation lifecycle', () => {
     expect(prisma.conversation.findMany).toHaveBeenCalledWith(expect.objectContaining({
       include: expect.objectContaining({ messages: expect.objectContaining({ where: { deletedAt: null } }) }),
     }));
+  });
+  it('notifies active conversation recipients without exposing message content', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: 'thread', patientId: 'patient', status: 'OPEN', repliesEnabled: true,
+      participants: [{ userId: 'nurse-user' }, { userId: 'patient-user' }],
+    });
+    prisma.conversationParticipant.findMany.mockResolvedValue([{ userId: 'patient-user' }]);
+    await service.sendMessage('thread', 'Private message', undefined, 'nurse-user', ['CLINIC_NURSE']);
+    expect(prisma.conversationParticipant.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { conversationId: 'thread', userId: { not: 'nurse-user' }, archivedAt: null, user: { status: 'ACTIVE', deletedAt: null } },
+    }));
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({
+      userId: 'patient-user', body: expect.not.stringContaining('Private message'),
+      metadata: { href: '/messages/thread', conversationId: 'thread' },
+    })] });
   });
 });

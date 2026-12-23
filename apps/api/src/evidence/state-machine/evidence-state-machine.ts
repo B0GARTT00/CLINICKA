@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, PrismaClient } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { notifyPatient } from '../../communications/clinic-notifications';
 import { EvidenceStatus } from './evidence-transitions';
 import { InvalidEvidenceTransitionException } from './evidence-state-machine.exceptions';
 
@@ -42,6 +43,19 @@ export class EvidenceSubmissionStateMachine {
     actorId: string,
     options: { client?: AuditClient; notes?: string } = {},
   ) {
+    if (nextStatus === EvidenceStatus.REJECTED && !options.client) {
+      return this.prisma.$transaction((client) =>
+        this.applyTransition(submissionId, nextStatus, actorId, { ...options, client }));
+    }
+    return this.applyTransition(submissionId, nextStatus, actorId, options);
+  }
+
+  private async applyTransition(
+    submissionId: string,
+    nextStatus: EvidenceStatus,
+    actorId: string,
+    options: { client?: AuditClient; notes?: string },
+  ) {
     const client = options.client ?? this.prisma;
     const submission = await this.loadSubmission(submissionId, client);
     const previousStatus = submission.status as EvidenceStatus;
@@ -63,7 +77,7 @@ export class EvidenceSubmissionStateMachine {
     const updatedHistory = [...existingHistory, historyEntry];
 
     const updated = await client.requirementSubmission.update({
-      where: { id: submissionId },
+      where: { id: submissionId, status: previousStatus },
       data: {
         status: nextStatus,
         statusHistory: updatedHistory as unknown as Prisma.InputJsonValue,
@@ -81,6 +95,9 @@ export class EvidenceSubmissionStateMachine {
         transition: `${previousStatus} -> ${nextStatus}`,
       },
     }, client);
+    if (nextStatus === EvidenceStatus.REJECTED && previousStatus !== nextStatus) {
+      await notifyPatient(client, submission.patientId, 'EVIDENCE_REJECTED', submissionId);
+    }
 
     return {
       submission: { id: updated.id, status: updated.status as EvidenceStatus },

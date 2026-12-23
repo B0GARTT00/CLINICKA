@@ -1,9 +1,15 @@
+import { StatusLabel } from '../components/ui/StatusChip';
+import { EmptyState } from '../components/ui/States';
+import { MetricCard } from '../components/ui/MetricCard';
+import { TimelineEntry } from '../components/ui/TimelineEntry';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, ArrowRight, CalendarDays, ClipboardCheck, Clock3, FileCheck, Megaphone, Package, Plus, Search, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Activity, AlertTriangle, ArrowRight, CalendarDays, ClipboardCheck, Clock3, FileCheck, Megaphone, MessageSquare, Package, Plus, Search, ShieldCheck, Stethoscope, UserCheck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { getAnnouncements, getAppointments, getMedicines, getReportsSummary } from '../services/api';
+import { getActiveVisits, getAnnouncements, getAppointments, getClearances, getConversations, getMedicines, getPatients, getReportsSummary, getScreenings, getTodayAppointments } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { canAccessPath } from '../auth/authorization';
+import { DentistDashboard } from './DentistDashboard';
 
 const surface = 'rounded-[22px] border border-slate-200/70 bg-white shadow-[0_14px_40px_rgba(15,54,64,0.06)]';
 
@@ -11,32 +17,75 @@ function patientName(record: { patient: { firstName: string; lastName: string } 
   return `${record.patient.firstName} ${record.patient.lastName}`;
 }
 
-function EmptyState({ icon: Icon, title, detail }: { icon: typeof Activity; title: string; detail: string }) {
-  return <div className="flex min-h-[180px] flex-col items-center justify-center px-6 text-center"><span className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-400"><Icon className="h-5 w-5" /></span><p className="mt-3 text-[14px] font-bold text-slate-800">{title}</p><p className="mt-1 text-[13px] text-slate-500">{detail}</p></div>;
-}
-
 export function DashboardPage() {
   const auth = useAuth();
   if (auth.user?.roles.includes('ADMINISTRATOR')) return <AdminDashboard />;
-  if (auth.user?.roles.includes('DOCTOR')) return <ClinicianDashboard role="Doctor" />;
-  if (auth.user?.roles.includes('DENTIST')) return <ClinicianDashboard role="Dentist" />;
+  if (auth.user?.roles.includes('CLINIC_NURSE')) return <NurseDashboard />;
+  if (auth.user?.roles.includes('DENTIST')) return <DentistDashboard userId={auth.user.id} />;
+  if (auth.user?.roles.includes('DOCTOR')) return <DoctorDashboard />;
   return <ClinicDashboard />;
 }
 
-function ClinicianDashboard({ role }: { role: 'Doctor' | 'Dentist' }) {
-  const links = role === 'Doctor'
-    ? [
+function NurseDashboard() {
+  const [search, setSearch] = useState('');
+  const todayAppointments = useQuery({ queryKey: ['nurse-dashboard', 'appointments'], queryFn: getTodayAppointments, refetchInterval: 30_000 });
+  const visits = useQuery({ queryKey: ['nurse-dashboard', 'visits'], queryFn: getActiveVisits, refetchInterval: 30_000 });
+  const clearances = useQuery({ queryKey: ['nurse-dashboard', 'clearances'], queryFn: getClearances, refetchInterval: 60_000 });
+  const screenings = useQuery({ queryKey: ['nurse-dashboard', 'screenings'], queryFn: getScreenings, refetchInterval: 60_000 });
+  const medicines = useQuery({ queryKey: ['nurse-dashboard', 'medicines'], queryFn: getMedicines, refetchInterval: 60_000 });
+  const conversations = useQuery({ queryKey: ['nurse-dashboard', 'messages'], queryFn: getConversations, refetchInterval: 30_000 });
+  const patients = useQuery({ queryKey: ['nurse-dashboard', 'patient-search', search], queryFn: () => getPatients(search, 1, 5), enabled: search.trim().length >= 2 });
+  const checkedIn = todayAppointments.data?.filter((item) => item.status === 'CHECKED_IN') ?? [];
+  const pendingConsultations = visits.data?.filter((visit) => visit.status === 'OPEN') ?? [];
+  const pendingClearances = clearances.data?.filter((item) => ['PENDING', 'INCOMPLETE', 'FOR_REVIEW'].includes(item.status)) ?? [];
+  const lowStock = medicines.data?.filter((item) => item.lowStock) ?? [];
+  const unread = conversations.data?.filter((conversation) => conversation.status === 'OPEN').length ?? 0;
+  const activities = [
+    ...(todayAppointments.data ?? []).map((item) => ({ id: `appointment-${item.id}`, at: item.scheduledAt, label: `${patientName(item)} appointment`, detail: item.status, to: '/appointments' })),
+    ...(visits.data ?? []).map((item) => ({ id: `visit-${item.id}`, at: item.visitDate, label: `${patientName(item)} clinic visit`, detail: item.status, to: `/clinic/visits/${item.id}` })),
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, 6);
+  const cards = [
+    { label: "Today's appointments", value: todayAppointments.data?.length ?? 0, icon: CalendarDays, to: '/appointments', tone: 'bg-blue-50 text-blue-700' },
+    { label: 'Checked in', value: checkedIn.length, icon: UserCheck, to: '/appointments', tone: 'bg-emerald-50 text-emerald-700' },
+    { label: 'Pending consultations', value: pendingConsultations.length, icon: Stethoscope, to: '/clinic/visits', tone: 'bg-amber-50 text-amber-700' },
+    { label: 'Pending clearances', value: pendingClearances.length, icon: ShieldCheck, to: '/clearances', tone: 'bg-cyan-50 text-cyan-700' },
+    { label: 'Low-stock alerts', value: lowStock.length, icon: AlertTriangle, to: '/inventory/medicines', tone: 'bg-rose-50 text-rose-700' },
+    { label: 'Unread messages', value: unread, icon: MessageSquare, to: '/messages', tone: 'bg-violet-50 text-violet-700' },
+  ];
+
+  return <div className="space-y-6 pb-6">
+    <header className="rounded-[26px] border border-emerald-900/20 bg-[linear-gradient(120deg,#043d31,#087d6b)] px-6 py-8 text-white shadow-[0_22px_55px_rgba(6,78,59,0.2)] sm:px-9">
+      <p className="text-[11px] font-bold uppercase tracking-[.2em] text-emerald-100">Nurse workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-[-.04em]">Today’s clinical handoff</h1><p className="mt-2 text-sm text-emerald-50/80">Check arrivals, move visits forward, and clear the work needing nursing attention.</p>
+      <div className="relative mt-5 max-w-xl"><Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" /><input aria-label="Quick patient search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Quick patient search by name or patient number" className="h-10 w-full rounded-xl border-0 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none ring-2 ring-white/10" />{search.trim().length >= 2 && <div className="absolute z-10 mt-1 w-full rounded-xl bg-white p-1 text-slate-800 shadow-xl">{patients.data?.length ? patients.data.map((patient) => <Link key={patient.id} to={`/patients/${patient.id}`} className="block rounded-lg px-3 py-2 text-sm hover:bg-emerald-50"><b>{patient.firstName} {patient.lastName}</b><span className="ml-2 text-xs text-slate-500">{patient.patientNumber}</span></Link>) : <p className="px-3 py-2 text-sm text-slate-500">No matching patients.</p>}</div>}</div>
+    </header>
+    <section aria-label="Nursing workload" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map((card) => <MetricCard key={card.label} {...card} />)}</section>
+    <section className="grid gap-5 xl:grid-cols-2">
+      <NurseList title="Today’s appointments" to="/appointments" items={(todayAppointments.data ?? []).slice(0, 5).map((item) => ({ title: patientName(item), detail: `${item.purpose} · ${new Date(item.scheduledAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, status: item.status }))} empty="No appointments scheduled today." />
+      <NurseList title="Checked-in patients" to="/clinic/visits" items={checkedIn.map((item) => ({ title: patientName(item), detail: item.purpose, status: item.visits?.[0]?.status ?? 'OPEN', visitId: item.visits?.[0]?.id }))} empty="No patients have checked in." />
+      <NurseList title="Pending consultations" to="/clinic/visits" items={pendingConsultations.map((item) => ({ title: patientName(item), detail: item.chiefComplaint || 'Clinical record is open', status: item.status, visitId: item.id }))} empty="No consultations are waiting." />
+      <NurseList title="Pending clearances" to="/clearances" items={pendingClearances.slice(0, 5).map((item) => ({ title: `${item.patient.firstName} ${item.patient.lastName}`, detail: item.type.replaceAll('_', ' '), status: item.status }))} empty="No clearance requests are waiting." />
+      <NurseList title="Screening work" to="/screenings" items={(screenings.data ?? []).slice(0, 5).map((item) => ({ title: `${item.patient.firstName} ${item.patient.lastName}`, detail: `${item.screeningType} · ${new Date(item.screenedAt).toLocaleDateString()}`, status: item.result }))} empty="No screening records to review." />
+      <NurseList title="Unread messages" to="/messages" items={(conversations.data ?? []).filter((item) => item.status === 'OPEN').slice(0, 5).map((item) => ({ title: item.subject, detail: `${item.patient.firstName} ${item.patient.lastName}`, status: item.status }))} empty="No open messages." />
+    </section>
+    <section className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
+      <article className={surface}><div className="border-b border-slate-100 p-5"><p className="text-[10px] font-bold uppercase tracking-[.16em] text-emerald-700">Patient activity</p><h2 className="mt-1 text-lg font-semibold">Recent activity</h2></div>{activities.length ? activities.map((activity) => <TimelineEntry key={activity.id} to={activity.to} date={activity.at} title={activity.label} detail={activity.detail} />) : <EmptyState icon={Activity} title="No recent activity" description="Today’s patient activity will appear here." />}</article>
+      <aside className="space-y-5"><NurseList title="Low-stock alerts" to="/inventory/medicines" items={lowStock.slice(0, 4).map((item) => ({ title: item.name, detail: `${item.stock} ${item.unit} available`, status: item.stockState }))} empty="All medicines are above their reorder levels." /><article className={`${surface} p-5`}><p className="text-[10px] font-bold uppercase tracking-[.16em] text-emerald-700">Quick actions</p><div className="mt-4 grid grid-cols-2 gap-2"><Link to="/appointments" className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Check in patient</Link><Link to="/clinic/visits" className="rounded-xl bg-slate-50 p-3 text-sm font-semibold text-slate-700">Open visit</Link><Link to="/screenings" className="rounded-xl bg-slate-50 p-3 text-sm font-semibold text-slate-700">Record screening</Link><Link to="/requirements/submissions" className="rounded-xl bg-slate-50 p-3 text-sm font-semibold text-slate-700">Review evidence</Link></div></article></aside>
+    </section>
+  </div>;
+}
+
+function NurseList({ title, to, items, empty }: { title: string; to: string; empty: string; items: { title: string; detail: string; status: string; visitId?: string }[] }) {
+  return <article className={surface}><div className="flex items-center justify-between border-b border-slate-100 p-5"><h2 className="text-lg font-semibold text-slate-900">{title}</h2><Link to={to} className="text-xs font-semibold text-emerald-700">View all</Link></div>{items.length ? <div>{items.map((item, index) => <Link key={`${item.title}-${index}`} to={item.visitId ? `/clinic/visits/${item.visitId}` : to} className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 last:border-0 hover:bg-slate-50"><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-800">{item.title}</p><p className="truncate text-xs text-slate-500">{item.detail}</p></div><StatusLabel state={item.status} className="shrink-0 text-[10px] font-bold uppercase text-emerald-700" /></Link>)}</div> : <EmptyState icon={ClipboardCheck} title="All clear" description={empty} />}</article>;
+}
+
+function DoctorDashboard() {
+  const links = [
       { to: '/patients', title: 'Authorized patients', detail: 'Review patient records and medical history.' },
       { to: '/appointments', title: 'Appointments', detail: 'Review assigned clinic appointments.' },
       { to: '/certificates', title: 'Certificates', detail: 'Review clinical certificates and immunization information.' },
       { to: '/messages', title: 'Messages', detail: 'Communicate securely with clinic staff and patients.' },
-    ]
-    : [
-      { to: '/patients', title: 'Authorized patients', detail: 'Review patient records available to dental care.' },
-      { to: '/dental-records', title: 'Dental records', detail: 'Record and review dental consultations and findings.' },
-      { to: '/messages', title: 'Messages', detail: 'Communicate securely with clinic staff and patients.' },
     ];
-  return <div className="space-y-6"><header><p className="text-sm font-semibold text-emerald-700">Clinical workspace</p><h1 className="mt-2 text-3xl font-bold text-slate-950">{role} dashboard</h1><p className="mt-2 text-slate-600">Access only the patient and clinical tools assigned to your role.</p></header><div className="grid gap-4 sm:grid-cols-2">{links.map((item) => <Link key={item.to} to={item.to} className={surface + ' p-6'}><h2 className="font-bold text-slate-900">{item.title}</h2><p className="mt-2 text-sm text-slate-600">{item.detail}</p></Link>)}</div></div>;
+  return <div className="space-y-6"><header><p className="text-sm font-semibold text-emerald-700">Clinical workspace</p><h1 className="mt-2 text-3xl font-bold text-slate-950">Doctor dashboard</h1><p className="mt-2 text-slate-600">Access only the patient and clinical tools assigned to your role.</p></header><div className="grid gap-4 sm:grid-cols-2">{links.map((item) => <Link key={item.to} to={item.to} className={surface + ' p-6'}><h2 className="font-bold text-slate-900">{item.title}</h2><p className="mt-2 text-sm text-slate-600">{item.detail}</p></Link>)}</div></div>;
 }
 
 function AdminDashboard() {
@@ -57,7 +106,7 @@ function ClinicDashboard() {
   const summary = useQuery({ queryKey: ['reports-summary'], queryFn: getReportsSummary });
   const appointments = useQuery({ queryKey: ['dashboard-appointments'], queryFn: () => getAppointments() });
   const inventory = useQuery({ queryKey: ['dashboard-inventory'], queryFn: getMedicines });
-  const announcements = useQuery({ queryKey: ['dashboard-announcements'], queryFn: getAnnouncements, enabled: canManageAnnouncements });
+  const announcements = useQuery({ queryKey: ['announcements', 'inbox'], queryFn: () => getAnnouncements(), enabled: canManageAnnouncements });
   const upcoming = appointments.data?.slice(0, 4) ?? [];
   const stockAlerts = inventory.data?.filter((medicine) => medicine.lowStock).length ?? 0;
   const latestAnnouncement = announcements.data?.[0];
@@ -92,18 +141,13 @@ function ClinicDashboard() {
     </header>
 
     <section aria-label="Today's clinic summary" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
-      {metrics.map((metric, index) => <article key={metric.label} className="group relative overflow-hidden rounded-[20px] border border-slate-200/70 bg-white p-5 shadow-[0_10px_28px_rgba(15,54,64,0.045)] transition duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(15,54,64,0.1)]">
-        <div className={`absolute inset-x-0 top-0 h-1 ${index === 4 ? 'bg-rose-400' : 'bg-emerald-500/70'}`} />
-        <div className="flex items-start justify-between"><span className={`grid h-10 w-10 place-items-center rounded-[13px] ${metric.tone}`}><metric.icon className="h-[18px] w-[18px]" /></span><ArrowRight className="mt-1 h-4 w-4 text-slate-200 transition group-hover:translate-x-0.5 group-hover:text-emerald-600" /></div>
-        <p className="mt-5 text-[30px] font-semibold leading-none tracking-[-0.04em] text-slate-950">{summary.isLoading ? '—' : metric.value}</p>
-        <p className="mt-2.5 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400">{metric.label}</p>
-      </article>)}
+      {metrics.map((metric, index) => <MetricCard key={metric.label} {...metric} value={summary.isLoading ? '—' : metric.value} accent={index === 4 ? 'bg-rose-400' : undefined} />)}
     </section>
 
     <section className="grid gap-5 xl:grid-cols-[1.2fr_.85fr]">
       <article className={surface}>
         <div className="flex items-start justify-between border-b border-slate-100 p-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Schedule</p><h2 className="mt-1.5 text-[19px] font-semibold tracking-[-0.02em] text-slate-950">Next appointments</h2><p className="mt-1 text-[13px] text-slate-500">Upcoming clinic schedule.</p></div><Link to="/appointments" className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-50">View all <ArrowRight className="h-4 w-4" /></Link></div>
-        {upcoming.length ? <div className="space-y-2.5 p-4">{upcoming.map((appointment) => <div key={appointment.id} className="rounded-2xl border border-slate-100 bg-slate-50/55 px-4 py-3.5 transition hover:border-emerald-100 hover:bg-emerald-50/30"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-blue-50 text-blue-700"><CalendarDays className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-slate-900">{patientName(appointment)}</p><p className="mt-0.5 truncate text-[12px] text-slate-500">{appointment.purpose}</p><p className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-slate-600"><Clock3 className="h-3.5 w-3.5 text-emerald-600" />{new Date(appointment.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p></div></div></div>)}</div> : <EmptyState icon={CalendarDays} title="Schedule is open" detail="No upcoming appointments." />}
+        {upcoming.length ? <div className="space-y-2.5 p-4">{upcoming.map((appointment) => <div key={appointment.id} className="rounded-2xl border border-slate-100 bg-slate-50/55 px-4 py-3.5 transition hover:border-emerald-100 hover:bg-emerald-50/30"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-blue-50 text-blue-700"><CalendarDays className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className="truncate text-[14px] font-semibold text-slate-900">{patientName(appointment)}</p><p className="mt-0.5 truncate text-[12px] text-slate-500">{appointment.purpose}</p><p className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-slate-600"><Clock3 className="h-3.5 w-3.5 text-emerald-600" />{new Date(appointment.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p></div></div></div>)}</div> : <EmptyState icon={CalendarDays} title="Schedule is open" description="No upcoming appointments." />}
       </article>
 
       <aside className="space-y-5">

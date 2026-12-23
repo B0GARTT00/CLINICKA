@@ -89,11 +89,11 @@ export class DoctorAvailabilityService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
   doctors() {
-    return this.prisma.user.findMany({ where: { status: 'ACTIVE', deletedAt: null, roles: { some: { role: { name: 'DOCTOR' } } } }, select: { id: true, displayName: true }, orderBy: { displayName: 'asc' } });
+    return this.prisma.user.findMany({ where: { status: 'ACTIVE', deletedAt: null, roles: { some: { role: { name: { in: ['DOCTOR', 'DENTIST'] } } } } }, select: { id: true, displayName: true }, orderBy: { displayName: 'asc' } });
   }
 
   private async assertDoctor(id: string, client: Prisma.TransactionClient = this.prisma) {
-    const doctor = await client.user.findFirst({ where: { id, status: 'ACTIVE', deletedAt: null, roles: { some: { role: { name: 'DOCTOR' } } } }, select: { id: true } });
+    const doctor = await client.user.findFirst({ where: { id, status: 'ACTIVE', deletedAt: null, roles: { some: { role: { name: { in: ['DOCTOR', 'DENTIST'] } } } } }, select: { id: true } });
     if (!doctor) throw new NotFoundException('Active doctor not found.');
     return doctor;
   }
@@ -108,7 +108,7 @@ export class DoctorAvailabilityService {
     return this.prisma.doctorAvailability.findMany({
       where: {
         ...(callerDoctorId ? { doctorId: callerDoctorId } : query.doctorId ? { doctorId: query.doctorId } : {}),
-        doctor: { status: 'ACTIVE', deletedAt: null, roles: { some: { role: { name: 'DOCTOR' } } } },
+        doctor: { status: 'ACTIVE', deletedAt: null, roles: { some: { role: { name: { in: ['DOCTOR', 'DENTIST'] } } } } },
         ...(from && to ? {
           startsAt: { lt: to },
           OR: [

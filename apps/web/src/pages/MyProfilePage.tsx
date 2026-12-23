@@ -19,7 +19,7 @@ export function MyProfilePage() {
   const [editingHistory, setEditingHistory] = useState(false);
   const profile = useQuery({ queryKey: ['my-patient-profile'], queryFn: getMyPatientProfile });
   if (profile.isLoading) return <LoadingState label="Loading your patient profile..." />;
-  if (profile.isError || !profile.data) return <ErrorState message="Your account is not linked to an active patient profile. Contact the clinic if this is unexpected." />;
+  if (profile.isError || !profile.data) return <ErrorState error={profile.error} message="Your account is not linked to an active patient profile. Contact the clinic if this is unexpected." />;
   const patient = profile.data;
   const institutionalId = patient.studentProfile?.studentId || patient.employeeProfile?.employeeId;
   const program = patient.studentProfile?.program || patient.employeeProfile?.department;

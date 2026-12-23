@@ -1,3 +1,4 @@
+import { requestErrorMessage as errorMessage } from '../services/request-errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, CalendarRange, Play, Plus } from 'lucide-react';
 import { useState } from 'react';
@@ -18,11 +19,6 @@ import {
   createSemester,
   getAcademicYears,
 } from '../services/api';
-
-function errorMessage(error: unknown) {
-  const message = (error as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
-  return Array.isArray(message) ? message.join(' ') : message ?? 'The request could not be completed.';
-}
 
 function periodStatus(isActive: boolean, archiveStatus: 'ACTIVE' | 'ARCHIVED') {
   return archiveStatus === 'ARCHIVED' ? 'ARCHIVED' : isActive ? 'ACTIVE' : 'INACTIVE';
@@ -74,7 +70,7 @@ export function AcademicYearsPage() {
   const selectedYear = years.data?.find((year) => year.id === semesterForm.academicYearId);
 
   if (years.isLoading) return <LoadingState label="Loading academic years..." />;
-  if (years.isError) return <ErrorState message="Unable to load academic years." onRetry={() => void years.refetch()} retrying={years.isFetching} />;
+  if (years.isError) return <ErrorState error={years.error} message="Unable to load academic years." onRetry={() => void years.refetch()} retrying={years.isFetching} />;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>

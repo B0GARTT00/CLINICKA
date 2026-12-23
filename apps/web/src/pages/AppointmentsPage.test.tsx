@@ -4,20 +4,21 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppointmentsPage } from './AppointmentsPage';
-import { createAppointment, getDoctorAvailability, getAppointmentDoctors, createDoctorSchedule } from '../services/api';
+import { createAppointment, getDoctorAvailability, getAppointmentDoctors, createDoctorSchedule, getTodayAppointments } from '../services/api';
 
 let roles = ['CLINIC_NURSE'];
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'nurse', roles } }) }));
 vi.mock('../components/PatientPicker', () => ({ PatientPicker: ({ onChange }: { onChange: (id: string) => void }) => <button type="button" onClick={() => onChange('patient-1')}>Select Ana Santos</button> }));
 vi.mock('../services/api', () => ({
-  getAppointments: vi.fn().mockResolvedValue([]), getAppointmentDoctors: vi.fn(), getDoctorAvailability: vi.fn(), getDoctorSchedules: vi.fn().mockResolvedValue([]), getClinicClosures: vi.fn().mockResolvedValue([]),
-  createAppointment: vi.fn(), updateAppointmentStatus: vi.fn(), checkInAppointment: vi.fn(), createDoctorSchedule: vi.fn(), updateDoctorSchedule: vi.fn(), closeDoctorSchedule: vi.fn(), reopenDoctorSchedule: vi.fn(), deleteDoctorSchedule: vi.fn(),
+  getAppointments: vi.fn().mockResolvedValue([]), getTodayAppointments: vi.fn(), getAppointmentDoctors: vi.fn(), getDoctorAvailability: vi.fn(), getDoctorSchedules: vi.fn().mockResolvedValue([]), getClinicClosures: vi.fn().mockResolvedValue([]),
+  createAppointment: vi.fn(), updateAppointmentStatus: vi.fn(), checkInAppointment: vi.fn(), openAppointmentVisit: vi.fn(), cancelAppointment: vi.fn(), markAppointmentNoShow: vi.fn(), createDoctorSchedule: vi.fn(), updateDoctorSchedule: vi.fn(), closeDoctorSchedule: vi.fn(), reopenDoctorSchedule: vi.fn(), deleteDoctorSchedule: vi.fn(),
   createClinicClosure: vi.fn(), closeClinicClosure: vi.fn(), reopenClinicClosure: vi.fn(), deleteClinicClosure: vi.fn(),
 }));
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const morning = new Date(day + 'T09:00:00+08:00').toISOString();
 beforeEach(() => {
   roles = ['CLINIC_NURSE'];
+  vi.mocked(getTodayAppointments).mockResolvedValue([]);
   vi.mocked(getAppointmentDoctors).mockResolvedValue([{ id: 'doc-1', displayName: 'Doctor One' }, { id: 'doc-2', displayName: 'Doctor Two' }]);
   vi.mocked(getDoctorAvailability).mockImplementation(async ({ doctorId }) => ({ doctorId, timezone: 'Asia/Manila', days: doctorId === 'doc-1' ? [{ date: day, starts: [morning] }] : [] }));
   vi.mocked(createAppointment).mockResolvedValue({ id: 'a1' } as never);
@@ -47,9 +48,9 @@ it('books only an available date and time for the selected doctor', async () => 
 it('does not reuse another doctor’s time and explains when no dates are available', async () => {
   renderPage(); const user = userEvent.setup();
   await selectDoctor(user);
-  await user.click(await screen.findByLabelText('Doctor *'));
+  await user.click(await screen.findByLabelText('Doctor or dentist *'));
   await user.click(await screen.findByRole('option', { name: 'Doctor Two' }));
-  expect(await screen.findByText(/No available appointments for this doctor/)).toBeInTheDocument();
+  expect(await screen.findByText(/No available appointments for this clinician/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Schedule$/ })).toBeDisabled();
   expect(createAppointment).not.toHaveBeenCalled();
 });
@@ -57,7 +58,7 @@ it('allows clinic staff to create recurring weekly hours for a doctor', async ()
   vi.mocked(createDoctorSchedule).mockResolvedValue({ id: 'session' } as never);
   renderPage(); const user = userEvent.setup();
   await screen.findByText('Weekly schedule');
-  await user.click(screen.getByLabelText('Schedule doctor *'));
+  await user.click(screen.getByLabelText('Schedule doctor or dentist *'));
   await user.click(await screen.findByRole('option', { name: 'Doctor Two' }));
   await user.type(screen.getByLabelText(/^Clinic date/), '2027-01-05');
   await user.type(screen.getByLabelText(/^Start time/), '13:00');
@@ -68,7 +69,7 @@ it('allows clinic staff to create recurring weekly hours for a doctor', async ()
 });
 it('keeps doctor accounts read-only for scheduling', async () => {
   roles = ['DOCTOR']; renderPage();
-  await screen.findByText('Appointments');
+  await screen.findByText("Today's appointments");
   expect(screen.queryByRole('button', { name: /^Schedule$/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Add clinic hours' })).not.toBeInTheDocument();
 });

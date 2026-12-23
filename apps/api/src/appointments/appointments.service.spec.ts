@@ -7,6 +7,8 @@ import { AppointmentStateMachine } from './state-machine/appointment-state-machi
 
 describe('AppointmentsService scheduling integration', () => {
   const prisma = {
+    user: { findFirst: jest.fn().mockResolvedValue({ id: 'portal-user' }) },
+    notification: { create: jest.fn() },
     patient: { findFirst: jest.fn() },
     appointment: {
       findMany: jest.fn(),
@@ -15,6 +17,7 @@ describe('AppointmentsService scheduling integration', () => {
       create: jest.fn(),
       update: jest.fn(),
     },
+    clinicVisit: { findFirst: jest.fn() },
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
@@ -41,6 +44,7 @@ describe('AppointmentsService scheduling integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     prisma.patient.findFirst.mockResolvedValue(patient);
+    prisma.clinicVisit.findFirst.mockResolvedValue(null);
     prisma.$transaction.mockImplementation(
       (operation: (client: typeof prisma) => unknown) => operation(prisma),
     );
@@ -62,6 +66,17 @@ describe('AppointmentsService scheduling integration', () => {
     prisma.appointment.findFirst.mockResolvedValue(null);
 
     await expect(service.checkIn('appointment-2', 'doctor-1', 'doctor-1')).rejects.toThrow('Appointment not found');
+    expect(stateMachine.checkIn).not.toHaveBeenCalled();
+  });
+
+  it('reopens the existing visit when the appointment was already checked in', async () => {
+    prisma.appointment.findUnique.mockResolvedValue({ id: 'appointment-1', status: AppointmentStatus.CHECKED_IN });
+    prisma.clinicVisit.findFirst.mockResolvedValue({ id: 'visit-1' });
+
+    await expect(service.checkIn('appointment-1', 'nurse-1')).resolves.toMatchObject({
+      appointment: { id: 'appointment-1', status: AppointmentStatus.CHECKED_IN },
+      visit: { id: 'visit-1' },
+    });
     expect(stateMachine.checkIn).not.toHaveBeenCalled();
   });
 
@@ -129,7 +144,10 @@ describe('AppointmentsService scheduling integration', () => {
     await service.reschedule('old', { scheduledAt: requested.scheduledAt, assignedToId: 'doctor-2' }, 'nurse');
     expect(availability.validateBooking).toHaveBeenCalledWith('doctor-2', new Date(requested.scheduledAt), 30, prisma);
     expect(prisma.appointment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ assignedToId: 'doctor-2', rescheduledFromId: 'old' }) }));
-    expect(prisma.appointment.update).toHaveBeenCalledWith({ where: { id: 'old' }, data: { status: 'RESCHEDULED' } });
+    expect(prisma.appointment.update).toHaveBeenCalledWith({ where: { id: 'old', status: 'PENDING' }, data: { status: 'RESCHEDULED' } });
+    expect(prisma.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      userId: 'portal-user', metadata: { event: 'APPOINTMENT_RESCHEDULED', entityId: 'appointment-1', scheduledAt: requested.scheduledAt },
+    }) });
   });
 
   it('routes CHECKED_IN through the linked-visit operation', async () => {

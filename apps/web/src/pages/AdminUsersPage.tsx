@@ -1,3 +1,4 @@
+import { requestErrorMessage } from '../services/request-errors';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, Box, MenuItem, Typography } from '@mui/material';
@@ -21,7 +22,7 @@ export function AdminUsersPage() {
     },
   });
   if (users.isLoading) return <LoadingState label="Loading users..." />;
-  if (users.isError) return <ErrorState message="Unable to load user administration." />;
+  if (users.isError) return <ErrorState error={users.error} message="Unable to load user administration." onRetry={() => void users.refetch()} retrying={users.isFetching} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <PageHeader
@@ -45,7 +46,7 @@ export function AdminUsersPage() {
           </FormField>
           <Button type="submit" loading={create.isPending}><UserPlus size={16} />Send invitation</Button>
         </Box>
-        {create.isError && <Alert severity="error" sx={{ mx: 2.5, mb: 2.5 }}>The account could not be created. Check the email, password, and role.</Alert>}
+        {create.isError && <Alert severity="error" sx={{ mx: 2.5, mb: 2.5 }}>{requestErrorMessage(create.error, 'The account could not be created. Check the email, password, and role.')}</Alert>}
         {create.isSuccess && <Alert severity="success" sx={{ mx: 2.5, mb: 2.5 }}>Invitation sent. The clinician can finish signup from their email.</Alert>}
       </Card>
       <Card

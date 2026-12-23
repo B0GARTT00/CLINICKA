@@ -931,6 +931,7 @@ model Medicine {
   name         String
   genericName  String?
   brand        String?
+  category     String?
   dosageForm   String
   unit         String
   reorderLevel Int             @default(0)
@@ -940,6 +941,7 @@ model Medicine {
   deletedAt    DateTime?
 
   @@index([name])
+  @@index([category])
   @@index([genericName])
   @@index([deletedAt, name])
 }
@@ -1091,10 +1093,12 @@ model Notification {
   type      NotificationType
   status    NotificationStatus @default(UNREAD)
   metadata  Json?
+  announcementId String?
   createdAt DateTime           @default(now())
 
   @@index([userId, status])
   @@index([userId, createdAt])
+  @@unique([userId, announcementId])
 }
 
 model Conversation {
@@ -1169,6 +1173,9 @@ model Announcement {
   audience    String
   status      ArchiveStatus @default(ACTIVE)
   publishedAt DateTime?
+  scheduledAt DateTime?
+  departmentId String?
+  programId String?
   expiresAt   DateTime?
   createdById String?
   createdBy   User?         @relation(fields: [createdById], references: [id])
@@ -1176,6 +1183,7 @@ model Announcement {
   updatedAt   DateTime      @updatedAt
 
   @@index([createdAt])
+  @@index([status, publishedAt, scheduledAt])
 }
 
 model Archive {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse, ApiForbiddenResponse } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '../auth/types/authenticated-request';
 import { ACCESS_TOKEN_SCHEME } from '../auth/constants/api-security';
@@ -6,7 +6,7 @@ import { Permission } from '../auth/constants/permissions';
 import { UserRole } from '../auth/constants/roles';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { CreateMedicineDto, InventoryTransactionQueryDto, StockInDto } from './dto';
+import { AdjustStockDto, CreateMedicineDto, InventoryTransactionQueryDto, ReconcileStockDto, StockInDto, UpdateMedicineInventoryDto } from './dto';
 import { InventoryService } from './inventory.service';
 
 
@@ -48,6 +48,34 @@ export class InventoryController {
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
   stockIn(@Body() dto: StockInDto, @Req() request: AuthenticatedRequest) {
     return this.inventory.stockIn(dto, request.user.id);
+  }
+
+  @Patch('medicines/:id')
+  @Roles(...STOCK_WRITE_ROLES)
+  @Permissions(Permission.INVENTORY_MANAGE)
+  updateMedicine(@Param('id') id: string, @Body() dto: UpdateMedicineInventoryDto, @Req() request: AuthenticatedRequest) {
+    return this.inventory.updateMedicine(id, dto, request.user.id);
+  }
+
+  @Post('batches/:id/adjust')
+  @Roles(...STOCK_WRITE_ROLES)
+  @Permissions(Permission.INVENTORY_MANAGE)
+  adjustStock(@Param('id') id: string, @Body() dto: AdjustStockDto, @Req() request: AuthenticatedRequest) {
+    return this.inventory.adjustStock(id, dto, request.user.id);
+  }
+
+  @Get('reconciliation')
+  @Roles(...STOCK_READ_ROLES)
+  @Permissions(Permission.INVENTORY_TRANSACTIONS_READ)
+  reconciliation() {
+    return this.inventory.reconciliation();
+  }
+
+  @Post('batches/:id/reconcile')
+  @Roles(...STOCK_WRITE_ROLES)
+  @Permissions(Permission.INVENTORY_MANAGE)
+  reconcileStock(@Param('id') id: string, @Body() dto: ReconcileStockDto, @Req() request: AuthenticatedRequest) {
+    return this.inventory.reconcileStock(id, dto, request.user.id);
   }
 
   @Get('transactions')

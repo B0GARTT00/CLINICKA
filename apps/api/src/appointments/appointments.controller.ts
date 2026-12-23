@@ -120,6 +120,15 @@ export class AppointmentsController {
     return this.appointments.upcoming(doctorId, query);
   }
 
+  @Get('today')
+  @Roles(UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR)
+  @Permissions(Permission.APPOINTMENTS_READ)
+  @ApiOperation({ summary: "Today's appointments and linked clinic visits" })
+  today(@Req() request: AuthenticatedRequest) {
+    const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : undefined;
+    return this.appointments.today(doctorId);
+  }
+
   @Post()
   @Roles(...SCHEDULING_ROLES)
   @Permissions(Permission.APPOINTMENTS_MANAGE)
@@ -154,6 +163,15 @@ export class AppointmentsController {
   @ApiResponse({ status: 201, description: 'Patient checked in.' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions.' })
   checkIn(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : undefined;
+    return this.appointments.checkIn(id, request.user.id, doctorId);
+  }
+
+  @Post(':id/visit')
+  @Roles(UserRole.CLINIC_NURSE, UserRole.CLINIC_STAFF, UserRole.DOCTOR)
+  @Permissions(Permission.APPOINTMENTS_CHECK_IN)
+  @ApiOperation({ summary: 'Create or open the clinic visit linked to an appointment' })
+  openVisit(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     const doctorId = request.user.roles?.includes(UserRole.DOCTOR) ? request.user.id : undefined;
     return this.appointments.checkIn(id, request.user.id, doctorId);
   }

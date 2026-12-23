@@ -1,3 +1,4 @@
+import { DuplicateRecordException } from '../common/filters/duplicate-record.exception';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, AuditAction } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -53,7 +54,7 @@ export class AcademicService {
       await this.audit(actorId, AuditAction.ACADEMIC_YEAR_CREATED, 'AcademicYear', year.id);
       return year;
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Academic year already exists.');
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new DuplicateRecordException('Academic year already exists.');
       throw error;
     }
   }
@@ -82,7 +83,7 @@ export class AcademicService {
       return semester;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('This semester term already exists in the selected academic year.');
+        throw new DuplicateRecordException('This semester term already exists in the selected academic year.');
       }
       throw error;
     }

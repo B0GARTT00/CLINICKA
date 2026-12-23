@@ -44,7 +44,7 @@ export class VisitsController {
   @Permissions(Permission.VISITS_READ)
   @ApiOperation({
     summary: 'Get clinic visit by ID',
-    description: 'Retrieves a single clinic visit record by its unique ID, including vitals, consultations, and dispensations. Requires visits.read permission.',
+    description: 'Retrieves a single clinic visit record by its unique ID, including its originating appointment when present, vitals, consultations, and dispensations. Requires visits.read permission.',
   })
   @ApiParam({ name: 'id', description: 'Clinic visit ID', example: '123e4567-e89b-12d3-a456-426614174000' })
   @ApiResponse({ status: 200, description: 'Clinic visit retrieved successfully.' })
