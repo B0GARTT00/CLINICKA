@@ -2,6 +2,8 @@ node_modules
 dist
 .dev-dist/
 coverage
+playwright-report/
+test-results/
 
 # Secrets. Only *.example templates are tracked; real .env files are never
 # committed. Keep this list ahead of any pattern that could match an example.
